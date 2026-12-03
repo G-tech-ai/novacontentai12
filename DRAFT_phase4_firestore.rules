@@ -1,0 +1,1046 @@
+rules_version = '2';
+// ============================================================================
+// DRAFT PHASE 4 FIRESTORE SECURITY RULES (PREPARATION MODE ONLY — NOT DEPLOYED)
+//
+// Do NOT deploy until:
+// 1. Production Cloud Run runtime service account has verified Admin SDK IAM
+//    (`roles/datastore.user`) on project `gen-lang-client-0605981256` and
+//    database `ai-studio-novacontentaisaa-3ac398bc-09da-40e1-8fe8-b039bcf8f70b`.
+// 2. Backend hardened wallet, licensing, AI, and persistence routes are mounted
+//    and verified end-to-end against staging/test accounts.
+//
+// Active `/firestore.rules` remains untouched during Phase 4 preparation.
+// ============================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        (
+          request.auth.token.admin == true ||
+          (
+            request.auth.token.email == "reachekdave124@gmail.com" &&
+            request.auth.token.email_verified == true
+          )
+        );
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // Privileged billing, credit, role, and licensing fields MUST be mutated
+    // exclusively by the server-side Firebase Admin SDK after wallet cutover.
+    function hasNoPrivilegedUserFieldMutation() {
+      return !incoming().diff(existing()).affectedKeys().hasAny([
+        'uid',
+        'credits',
+        'credits_total',
+        'credits_used',
+        'creditsBalance',
+        'plan',
+        'planId',
+        'isPro',
+        'role',
+        'appsumoTier',
+        'appsumoLicenseKey',
+        'subscriptionStatus',
+        'redeemedCodes',
+        'redemptionsUsed',
+        'lifetimeAccess',
+        'walletVersion',
+        'createdAt'
+      ]);
+    }
+
+    function isSafeInitialUserCreate(userId) {
+      return isOwner(userId) &&
+        incoming().uid == request.auth.uid &&
+        !incoming().keys().hasAny([
+          'role',
+          'isPro',
+          'appsumoTier',
+          'appsumoLicenseKey',
+          'subscriptionStatus',
+          'redeemedCodes',
+          'redemptionsUsed',
+          'lifetimeAccess',
+          'credits',
+          'credits_total',
+          'credits_used',
+          'creditsBalance',
+          'plan',
+          'planId',
+          'walletVersion'
+        ]);
+    }
+
+    function isOwnedStandardDocCreate(docId) {
+      return isSignedIn() &&
+        isValidId(docId) &&
+        incoming().userId == request.auth.uid &&
+        isValidId(incoming().userId);
+    }
+
+    function isOwnedStandardDocUpdate(docId) {
+      return isSignedIn() &&
+        isValidId(docId) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId;
+    }
+
+    function isPublishedFunnelOwner(funnelId, ownerUid) {
+      return exists(/databases/$(database)/documents/public_funnels/$(funnelId)) &&
+        get(/databases/$(database)/documents/public_funnels/$(funnelId)).data.status == 'published' &&
+        get(/databases/$(database)/documents/public_funnels/$(funnelId)).data.userId == ownerUid;
+    }
+
+    function isPublishedWebinarOwner(webinarId, ownerUid) {
+      return exists(/databases/$(database)/documents/public_webinars/$(webinarId)) &&
+        get(/databases/$(database)/documents/public_webinars/$(webinarId)).data.status in ['published', 'scheduled', 'live', 'completed'] &&
+        get(/databases/$(database)/documents/public_webinars/$(webinarId)).data.userId == ownerUid;
+    }
+
+    function isValidFunnel(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'slug', 'status', 'businessName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'name', 'slug', 'templateId', 'status',
+          'businessName', 'industry', 'targetAudience', 'coreOffer',
+          'pricePoint', 'brandColors', 'trafficStrategy', 'utmDefaults',
+          'customDomain', 'currentStage', 'publishedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.name, 160) &&
+        isNonEmptyString(data.slug, 128) &&
+        data.slug.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.status in ['draft', 'published', 'archived'] &&
+        isNonEmptyString(data.businessName, 160) &&
+        isOptionalString(data, 'templateId', 128) &&
+        isOptionalString(data, 'industry', 200) &&
+        isOptionalString(data, 'targetAudience', 500) &&
+        isOptionalString(data, 'coreOffer', 500) &&
+        isOptionalString(data, 'pricePoint', 120) &&
+        isOptionalString(data, 'customDomain', 253) &&
+        isOptionalString(data, 'publishedAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFunnelStage(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'userId', 'stageType', 'title', 'order', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'funnelId', 'userId', 'stageType', 'title', 'order', 'status', 'summary', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.stageType, 64) &&
+        isNonEmptyString(data.title, 160) &&
+        data.order is number && data.order >= 1 && data.order <= 20 &&
+        data.status in ['pending', 'configured', 'live'] &&
+        isOptionalString(data, 'summary', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLandingPage(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'userId', 'pageType', 'slug', 'status', 'config', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'funnelId', 'userId', 'pageType', 'slug', 'status', 'config', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        data.pageType in ['landing', 'thank_you'] &&
+        isNonEmptyString(data.slug, 128) &&
+        data.status in ['draft', 'published'] &&
+        data.config is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeadMagnet(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'userId', 'title', 'format', 'deliveryMethod', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'funnelId', 'userId', 'title', 'subtitle', 'format',
+          'deliveryMethod', 'externalUrl', 'content', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.title, 200) &&
+        isOptionalString(data, 'subtitle', 300) &&
+        isNonEmptyString(data.format, 80) &&
+        data.deliveryMethod in ['hosted_workbook', 'external_url'] &&
+        isOptionalString(data, 'externalUrl', 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeadForm(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'userId', 'title', 'submitButtonText', 'fields', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'funnelId', 'userId', 'title', 'subtitle', 'submitButtonText',
+          'privacyNote', 'requireConsent', 'consentLabel', 'redirectToThankYou',
+          'fields', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.title, 200) &&
+        isOptionalString(data, 'subtitle', 400) &&
+        isNonEmptyString(data.submitButtonText, 120) &&
+        isOptionalString(data, 'privacyNote', 300) &&
+        isOptionalString(data, 'consentLabel', 300) &&
+        data.fields is list &&
+        data.fields.size() >= 1 &&
+        data.fields.size() <= 15 &&
+        data.fields[0] is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicFunnel(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'userId', 'slug', 'status', 'businessName', 'landingPage', 'thankYouPage', 'formConfig', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'funnelId', 'userId', 'slug', 'status', 'businessName',
+          'landingPage', 'thankYouPage', 'formConfig', 'leadMagnetSummary',
+          'publishedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.slug, 128) &&
+        data.slug.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.status in ['published', 'unpublished'] &&
+        isNonEmptyString(data.businessName, 160) &&
+        data.landingPage is map &&
+        data.thankYouPage is map &&
+        data.formConfig is map &&
+        isOptionalString(data, 'publishedAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFormSubmission(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'formId', 'userId', 'leadId', 'firstName', 'email', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'funnelId', 'formId', 'userId', 'leadId', 'firstName', 'lastName',
+          'email', 'phone', 'company', 'answers', 'utmSource', 'utmMedium',
+          'utmCampaign', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.formId) &&
+        isValidId(data.userId) &&
+        isValidId(data.leadId) &&
+        isNonEmptyString(data.firstName, 120) &&
+        isOptionalString(data, 'lastName', 120) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+        isOptionalString(data, 'phone', 40) &&
+        isOptionalString(data, 'company', 160) &&
+        isOptionalString(data, 'utmSource', 160) &&
+        isOptionalString(data, 'utmMedium', 160) &&
+        isOptionalString(data, 'utmCampaign', 160) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFunnelLead(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'userId', 'firstName', 'email', 'stage', 'conversionValue', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'funnelId', 'userId', 'submissionId', 'firstName', 'lastName',
+          'email', 'phone', 'company', 'source', 'utmSource', 'utmCampaign',
+          'stage', 'leadMagnetDelivered', 'welcomeEmailStatus',
+          'currentSequenceStep', 'conversionValue', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.userId) &&
+        isOptionalString(data, 'submissionId', 128) &&
+        isNonEmptyString(data.firstName, 120) &&
+        isOptionalString(data, 'lastName', 120) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+        isOptionalString(data, 'phone', 40) &&
+        isOptionalString(data, 'company', 160) &&
+        isOptionalString(data, 'source', 160) &&
+        isOptionalString(data, 'utmSource', 160) &&
+        isOptionalString(data, 'utmCampaign', 160) &&
+        data.stage in ['new', 'nurturing', 'qualified', 'converted', 'lost'] &&
+        isOptionalString(data, 'welcomeEmailStatus', 160) &&
+        data.conversionValue is number && data.conversionValue >= 0 && data.conversionValue <= 10000000 &&
+        isOptionalString(data, 'notes', 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmailSequence(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'userId', 'name', 'status', 'steps', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'funnelId', 'userId', 'name', 'status', 'steps', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.name, 160) &&
+        data.status in ['active', 'paused'] &&
+        data.steps is list &&
+        data.steps.size() >= 1 &&
+        data.steps.size() <= 15 &&
+        data.steps[0] is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAutomationConfig(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'userId', 'name', 'trigger', 'action', 'enabled', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'funnelId', 'userId', 'name', 'trigger', 'action', 'enabled', 'executionsCount', 'lastRunAt', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.name, 160) &&
+        isNonEmptyString(data.trigger, 120) &&
+        isNonEmptyString(data.action, 200) &&
+        data.enabled is bool &&
+        isOptionalString(data, 'lastRunAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConversionEvent(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'userId', 'eventType', 'offerName', 'amount', 'currency', 'recordedBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'funnelId', 'userId', 'leadId', 'leadEmail', 'eventType', 'offerName', 'amount', 'currency', 'utmSource', 'recordedBy', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.userId) &&
+        isOptionalString(data, 'leadId', 128) &&
+        isOptionalString(data, 'leadEmail', 254) &&
+        data.eventType in ['sale', 'booking', 'upsell'] &&
+        isNonEmptyString(data.offerName, 200) &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000 &&
+        isNonEmptyString(data.currency, 10) &&
+        isOptionalString(data, 'utmSource', 160) &&
+        data.recordedBy in ['visitor', 'owner'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAnalyticsEvent(data) {
+      return data.keys().hasAll(['id', 'funnelId', 'userId', 'eventType', 'pageSlug', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'funnelId', 'userId', 'leadId', 'eventType', 'pageSlug', 'utmSource', 'utmMedium', 'utmCampaign', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.funnelId) &&
+        isValidId(data.userId) &&
+        isOptionalString(data, 'leadId', 128) &&
+        data.eventType in ['page_view', 'form_start', 'form_submit', 'lead_magnet_download', 'thank_you_view', 'cta_click', 'email_sent', 'conversion'] &&
+        isNonEmptyString(data.pageSlug, 160) &&
+        isOptionalString(data, 'utmSource', 160) &&
+        isOptionalString(data, 'utmMedium', 160) &&
+        isOptionalString(data, 'utmCampaign', 160) &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------------- WEBINAR VALIDATION BLUEPRINTS ----------------
+
+    function isValidWebinar(data) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'slug', 'status', 'format', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'templateId', 'title', 'slug', 'description', 'category',
+          'targetAudience', 'presenterName', 'status', 'format', 'scheduledAt',
+          'timezone', 'durationMinutes', 'businessName', 'brandColors',
+          'platformConfig', 'strategy', 'registrationPage', 'registrationForm',
+          'confirmationPage', 'replayPage', 'salesOffer', 'reminderEmails',
+          'followUpGroups', 'automations', 'publishedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.title, 200) &&
+        isNonEmptyString(data.slug, 128) &&
+        data.slug.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.status in ['draft', 'published', 'scheduled', 'live', 'completed', 'cancelled'] &&
+        data.format in ['live', 'automated', 'evergreen', 'on_demand'] &&
+        isOptionalString(data, 'templateId', 128) &&
+        isOptionalString(data, 'description', 1000) &&
+        isOptionalString(data, 'category', 120) &&
+        isOptionalString(data, 'targetAudience', 500) &&
+        isOptionalString(data, 'presenterName', 160) &&
+        isOptionalString(data, 'scheduledAt', 64) &&
+        isOptionalString(data, 'timezone', 64) &&
+        isOptionalString(data, 'businessName', 160) &&
+        isOptionalString(data, 'publishedAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicWebinar(data) {
+      return data.keys().hasAll(['id', 'webinarId', 'userId', 'slug', 'status', 'businessName', 'title', 'format', 'registrationPage', 'registrationForm', 'confirmationPage', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'webinarId', 'userId', 'slug', 'status', 'businessName', 'title',
+          'description', 'category', 'presenterName', 'format', 'scheduledAt',
+          'timezone', 'durationMinutes', 'brandColors', 'registrationPage',
+          'registrationForm', 'confirmationPage', 'replayPage', 'salesOffer',
+          'platformPublic', 'publishedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.webinarId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.slug, 128) &&
+        data.slug.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.status in ['draft', 'published', 'scheduled', 'live', 'completed', 'cancelled'] &&
+        isNonEmptyString(data.businessName, 160) &&
+        isNonEmptyString(data.title, 200) &&
+        data.format in ['live', 'automated', 'evergreen', 'on_demand'] &&
+        data.registrationPage is map &&
+        data.registrationForm is map &&
+        data.confirmationPage is map &&
+        isOptionalString(data, 'scheduledAt', 64) &&
+        isOptionalString(data, 'timezone', 64) &&
+        isOptionalString(data, 'publishedAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebinarRegistration(data) {
+      return data.keys().hasAll(['id', 'webinarId', 'userId', 'firstName', 'email', 'attendanceStatus', 'conversionValue', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'webinarId', 'userId', 'firstName', 'lastName', 'email', 'phone',
+          'company', 'timezone', 'customAnswers', 'trafficSource', 'utmSource',
+          'utmMedium', 'utmCampaign', 'attendanceStatus', 'attendanceDurationMin',
+          'joinedAt', 'leftAt', 'engagementStatus', 'leadStatus', 'leadTags',
+          'followUpStatus', 'conversionValue', 'remindersSent', 'unsubscribed',
+          'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.webinarId) &&
+        isValidId(data.userId) &&
+        isNonEmptyString(data.firstName, 120) &&
+        isOptionalString(data, 'lastName', 120) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+        isOptionalString(data, 'phone', 40) &&
+        isOptionalString(data, 'company', 160) &&
+        isOptionalString(data, 'timezone', 64) &&
+        isOptionalString(data, 'trafficSource', 160) &&
+        isOptionalString(data, 'utmSource', 160) &&
+        isOptionalString(data, 'utmMedium', 160) &&
+        isOptionalString(data, 'utmCampaign', 160) &&
+        data.attendanceStatus in ['registered', 'attended', 'did_not_attend', 'watched_recording', 'converted'] &&
+        isOptionalString(data, 'joinedAt', 64) &&
+        isOptionalString(data, 'leftAt', 64) &&
+        isOptionalString(data, 'engagementStatus', 64) &&
+        isOptionalString(data, 'leadStatus', 64) &&
+        isOptionalString(data, 'followUpStatus', 160) &&
+        data.conversionValue is number && data.conversionValue >= 0 && data.conversionValue <= 10000000 &&
+        isOptionalString(data, 'notes', 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebinarPresentation(data) {
+      return data.keys().hasAll(['id', 'webinarId', 'userId', 'title', 'sections', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'webinarId', 'userId', 'title', 'sections', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.webinarId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.title, 200) &&
+        data.sections is list &&
+        data.sections.size() >= 1 &&
+        data.sections.size() <= 30 &&
+        data.sections[0] is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebinarConversion(data) {
+      return data.keys().hasAll(['id', 'webinarId', 'userId', 'eventType', 'offerName', 'amount', 'currency', 'recordedBy', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'webinarId', 'userId', 'registrationId', 'registrantEmail',
+          'eventType', 'verifiedPurchase', 'offerName', 'amount', 'currency',
+          'utmSource', 'recordedBy', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.webinarId) &&
+        isValidId(data.userId) &&
+        isOptionalString(data, 'registrationId', 128) &&
+        isOptionalString(data, 'registrantEmail', 254) &&
+        data.eventType in ['sale', 'booking', 'enquiry', 'cta_click'] &&
+        isNonEmptyString(data.offerName, 200) &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000 &&
+        isNonEmptyString(data.currency, 10) &&
+        isOptionalString(data, 'utmSource', 160) &&
+        data.recordedBy in ['visitor', 'owner'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWebinarAnalytics(data) {
+      return data.keys().hasAll(['id', 'webinarId', 'userId', 'eventType', 'pageSlug', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'webinarId', 'userId', 'registrationId', 'eventType', 'pageSlug',
+          'utmSource', 'utmMedium', 'utmCampaign', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.webinarId) &&
+        isValidId(data.userId) &&
+        isOptionalString(data, 'registrationId', 128) &&
+        data.eventType in [
+          'registration_page_view', 'form_start', 'registration_submit',
+          'confirmation_view', 'add_to_calendar', 'join_click', 'replay_view',
+          'offer_cta_click', 'email_sent', 'conversion'
+        ] &&
+        isNonEmptyString(data.pageSlug, 160) &&
+        isOptionalString(data, 'utmSource', 160) &&
+        isOptionalString(data, 'utmMedium', 160) &&
+        isOptionalString(data, 'utmCampaign', 160) &&
+        data.createdAt is timestamp;
+    }
+
+    // Default catch-all deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection test document
+    match /test/{testId} {
+      allow read: if isSignedIn();
+    }
+
+    // =========================================================
+    // USERS, WALLET & AI GENERATION SUBCOLLECTIONS (HARDENED)
+    // =========================================================
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if false;
+      allow create: if isSafeInitialUserCreate(userId);
+      allow update: if isOwner(userId) &&
+        existing().uid == request.auth.uid &&
+        hasNoPrivilegedUserFieldMutation();
+      allow delete: if false;
+
+      // Authoritative wallet transaction ledger — backend Admin SDK writes only
+      match /credit_transactions/{txId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create, update, delete: if false;
+      }
+
+      // Authoritative AI generation history — backend Admin SDK writes only
+      match /ai_generations/{generationId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create, update, delete: if false;
+      }
+    }
+
+    // =========================================================
+    // CORE CUSTOMER WORKSPACE COLLECTIONS (OWNER-ISOLATED)
+    // =========================================================
+
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isOwnedStandardDocCreate(projectId);
+      allow update: if isOwnedStandardDocUpdate(projectId);
+      allow delete: if isSignedIn() && isValidId(projectId) && existing().userId == request.auth.uid;
+    }
+
+    match /campaigns/{campaignId} {
+      allow get: if isSignedIn() && isValidId(campaignId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isOwnedStandardDocCreate(campaignId);
+      allow update: if isOwnedStandardDocUpdate(campaignId);
+      allow delete: if isSignedIn() && isValidId(campaignId) && existing().userId == request.auth.uid;
+    }
+
+    match /copywriting_items/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isOwnedStandardDocCreate(itemId);
+      allow update: if isOwnedStandardDocUpdate(itemId);
+      allow delete: if isSignedIn() && isValidId(itemId) && existing().userId == request.auth.uid;
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isOwnedStandardDocCreate(conversationId);
+      allow update: if isOwnedStandardDocUpdate(conversationId);
+      allow delete: if isSignedIn() && isValidId(conversationId) && existing().userId == request.auth.uid;
+    }
+
+    match /crm_deals/{dealId} {
+      allow get: if isSignedIn() && isValidId(dealId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isOwnedStandardDocCreate(dealId);
+      allow update: if isOwnedStandardDocUpdate(dealId);
+      allow delete: if isSignedIn() && isValidId(dealId) && existing().userId == request.auth.uid;
+    }
+
+    match /brand_kits/{kitId} {
+      allow get: if isSignedIn() && isValidId(kitId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isOwnedStandardDocCreate(kitId);
+      allow update: if isOwnedStandardDocUpdate(kitId);
+      allow delete: if isSignedIn() && isValidId(kitId) && existing().userId == request.auth.uid;
+    }
+
+    match /brand_assets/{assetId} {
+      allow get: if isSignedIn() && isValidId(assetId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isOwnedStandardDocCreate(assetId);
+      allow update: if isOwnedStandardDocUpdate(assetId);
+      allow delete: if isSignedIn() && isValidId(assetId) && existing().userId == request.auth.uid;
+    }
+
+    match /websites/{websiteId} {
+      allow get: if isSignedIn() && isValidId(websiteId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isOwnedStandardDocCreate(websiteId);
+      allow update: if isOwnedStandardDocUpdate(websiteId);
+      allow delete: if isSignedIn() && isValidId(websiteId) && existing().userId == request.auth.uid;
+    }
+
+    match /published_websites/{websiteId} {
+      allow get: if isValidId(websiteId) && (
+        existing().status == 'published' ||
+        (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'published' ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isOwnedStandardDocCreate(websiteId);
+      allow update: if isOwnedStandardDocUpdate(websiteId);
+      allow delete: if isSignedIn() && isValidId(websiteId) && existing().userId == request.auth.uid;
+    }
+
+    match /store_configs/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isOwnedStandardDocCreate(configId);
+      allow update: if isOwnedStandardDocUpdate(configId);
+      allow delete: if isSignedIn() && isValidId(configId) && existing().userId == request.auth.uid;
+    }
+
+    // SMTP credentials and email delivery logs are backend-managed to prevent secret exposure
+    match /email_configs/{configId} {
+      allow read, write: if false;
+    }
+
+    match /email_dispatch_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Blog Posts Collection
+    match /blog_posts/{postId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Store Products Collection
+    match /store_products/{productId} {
+      allow read: if true;
+      allow create: if isOwnedStandardDocCreate(productId);
+      allow update: if isOwnedStandardDocUpdate(productId);
+      allow delete: if isSignedIn() && isValidId(productId) && existing().userId == request.auth.uid;
+    }
+
+    // Store Orders Collection
+    match /store_orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isOwnedStandardDocCreate(orderId);
+      allow update: if isOwnedStandardDocUpdate(orderId);
+      allow delete: if isSignedIn() && isValidId(orderId) && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // LICENSING & REDEMPTION COLLECTIONS (HARDENED)
+    // =========================================================
+
+    // DealMirror Redemption Codes — NEVER publicly readable (prevents voucher enumeration)
+    match /redemptionCodes/{codeId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Redemption Audit History — backend Admin SDK writes only
+    match /redemptionHistory/{historyId} {
+      allow get: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update, delete: if false;
+    }
+
+    // AppSumo Licenses Collection — backend Admin SDK writes only
+    match /appsumoLicenses/{licenseKey} {
+      allow get: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow write: if false;
+    }
+
+    // AppSumo Events Audit Collection — admin read, backend writes only
+    match /appsumoEvents/{eventId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // =========================================================
+    // LEAD GENERATION FUNNEL SYSTEM COLLECTIONS
+    // =========================================================
+
+    match /funnels/{funnelId} {
+      allow get: if isSignedIn() && isValidId(funnelId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(funnelId) && isValidFunnel(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(funnelId) && isValidFunnel(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'templateId', 'status', 'businessName', 'industry',
+          'targetAudience', 'coreOffer', 'pricePoint', 'brandColors',
+          'trafficStrategy', 'utmDefaults', 'customDomain', 'currentStage',
+          'publishedAt', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(funnelId) && existing().userId == request.auth.uid;
+    }
+
+    match /funnel_stages/{stageId} {
+      allow get: if isSignedIn() && isValidId(stageId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(stageId) && isValidFunnelStage(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(stageId) && isValidFunnelStage(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().funnelId == existing().funnelId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['stageType', 'title', 'order', 'status', 'summary', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(stageId) && existing().userId == request.auth.uid;
+    }
+
+    match /landing_pages/{pageId} {
+      allow get: if isSignedIn() && isValidId(pageId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(pageId) && isValidLandingPage(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(pageId) && isValidLandingPage(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().funnelId == existing().funnelId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['slug', 'status', 'config', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(pageId) && existing().userId == request.auth.uid;
+    }
+
+    match /lead_magnets/{magnetId} {
+      allow get: if isSignedIn() && isValidId(magnetId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(magnetId) && isValidLeadMagnet(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(magnetId) && isValidLeadMagnet(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().funnelId == existing().funnelId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'format', 'deliveryMethod', 'externalUrl', 'content', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(magnetId) && existing().userId == request.auth.uid;
+    }
+
+    match /lead_forms/{formId} {
+      allow get: if isSignedIn() && isValidId(formId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(formId) && isValidLeadForm(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(formId) && isValidLeadForm(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().funnelId == existing().funnelId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'submitButtonText', 'privacyNote',
+          'requireConsent', 'consentLabel', 'redirectToThankYou', 'fields', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(formId) && existing().userId == request.auth.uid;
+    }
+
+    match /public_funnels/{funnelId} {
+      allow get: if isValidId(funnelId) && (
+        existing().status == 'published' ||
+        (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'published' ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(funnelId) && isValidPublicFunnel(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(funnelId) && isValidPublicFunnel(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().funnelId == existing().funnelId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'status', 'businessName', 'landingPage', 'thankYouPage',
+          'formConfig', 'leadMagnetSummary', 'publishedAt', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(funnelId) && existing().userId == request.auth.uid;
+    }
+
+    match /form_submissions/{submissionId} {
+      allow get: if isSignedIn() && isValidId(submissionId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(submissionId) &&
+        isValidFormSubmission(incoming()) &&
+        incoming().createdAt == request.time &&
+        (
+          (isSignedIn() && incoming().userId == request.auth.uid) ||
+          isPublishedFunnelOwner(incoming().funnelId, incoming().userId)
+        );
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(submissionId) && existing().userId == request.auth.uid;
+    }
+
+    match /leads/{leadId} {
+      allow get: if isSignedIn() && isValidId(leadId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(leadId) &&
+        isValidFunnelLead(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().stage == 'new' &&
+        incoming().conversionValue == 0 &&
+        (
+          (isSignedIn() && incoming().userId == request.auth.uid) ||
+          isPublishedFunnelOwner(incoming().funnelId, incoming().userId)
+        );
+      allow update: if isSignedIn() && isValidId(leadId) && isValidFunnelLead(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().funnelId == existing().funnelId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'stage', 'leadMagnetDelivered', 'welcomeEmailStatus',
+          'currentSequenceStep', 'conversionValue', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(leadId) && existing().userId == request.auth.uid;
+    }
+
+    match /email_sequences/{sequenceId} {
+      allow get: if isSignedIn() && isValidId(sequenceId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(sequenceId) && isValidEmailSequence(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(sequenceId) && isValidEmailSequence(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().funnelId == existing().funnelId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'status', 'steps', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(sequenceId) && existing().userId == request.auth.uid;
+    }
+
+    match /automation_configs/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(configId) && isValidAutomationConfig(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(configId) && isValidAutomationConfig(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().funnelId == existing().funnelId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'trigger', 'action', 'enabled', 'executionsCount', 'lastRunAt', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(configId) && existing().userId == request.auth.uid;
+    }
+
+    match /conversion_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(eventId) &&
+        isValidConversionEvent(incoming()) &&
+        incoming().createdAt == request.time &&
+        (
+          (isSignedIn() && incoming().userId == request.auth.uid) ||
+          (incoming().recordedBy == 'visitor' && isPublishedFunnelOwner(incoming().funnelId, incoming().userId))
+        );
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
+    }
+
+    match /analytics_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(eventId) &&
+        isValidAnalyticsEvent(incoming()) &&
+        incoming().createdAt == request.time &&
+        (
+          (isSignedIn() && incoming().userId == request.auth.uid) ||
+          isPublishedFunnelOwner(incoming().funnelId, incoming().userId)
+        );
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // WEBINAR FUNNEL SYSTEM COLLECTIONS
+    // =========================================================
+
+    match /webinars/{webinarId} {
+      allow get: if isSignedIn() && isValidId(webinarId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(webinarId) && isValidWebinar(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(webinarId) && isValidWebinar(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'templateId', 'title', 'slug', 'description', 'category',
+          'targetAudience', 'presenterName', 'status', 'format', 'scheduledAt',
+          'timezone', 'durationMinutes', 'businessName', 'brandColors',
+          'platformConfig', 'strategy', 'registrationPage', 'registrationForm',
+          'confirmationPage', 'replayPage', 'salesOffer', 'reminderEmails',
+          'followUpGroups', 'automations', 'publishedAt', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(webinarId) && existing().userId == request.auth.uid;
+    }
+
+    match /public_webinars/{webinarId} {
+      allow get: if isValidId(webinarId) && (
+        existing().status in ['published', 'scheduled', 'live', 'completed'] ||
+        (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if resource.data.status in ['published', 'scheduled', 'live', 'completed'] ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(webinarId) && isValidPublicWebinar(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(webinarId) && isValidPublicWebinar(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().webinarId == existing().webinarId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'status', 'businessName', 'title', 'description', 'category',
+          'presenterName', 'format', 'scheduledAt', 'timezone', 'durationMinutes',
+          'brandColors', 'registrationPage', 'registrationForm', 'confirmationPage',
+          'replayPage', 'salesOffer', 'platformPublic', 'publishedAt', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(webinarId) && existing().userId == request.auth.uid;
+    }
+
+    match /webinar_registrations/{regId} {
+      allow get: if isSignedIn() && isValidId(regId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(regId) &&
+        isValidWebinarRegistration(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().attendanceStatus == 'registered' &&
+        incoming().conversionValue == 0 &&
+        (
+          (isSignedIn() && incoming().userId == request.auth.uid) ||
+          isPublishedWebinarOwner(incoming().webinarId, incoming().userId)
+        );
+      allow update: if isSignedIn() && isValidId(regId) && isValidWebinarRegistration(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().webinarId == existing().webinarId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'attendanceStatus', 'attendanceDurationMin', 'joinedAt', 'leftAt',
+          'engagementStatus', 'leadStatus', 'leadTags', 'followUpStatus',
+          'conversionValue', 'remindersSent', 'unsubscribed', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(regId) && existing().userId == request.auth.uid;
+    }
+
+    match /webinar_presentations/{presentationId} {
+      allow get: if isSignedIn() && isValidId(presentationId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(presentationId) && isValidWebinarPresentation(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(presentationId) && isValidWebinarPresentation(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().webinarId == existing().webinarId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'sections', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(presentationId) && existing().userId == request.auth.uid;
+    }
+
+    match /webinar_conversions/{conversionId} {
+      allow get: if isSignedIn() && isValidId(conversionId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(conversionId) &&
+        isValidWebinarConversion(incoming()) &&
+        incoming().createdAt == request.time &&
+        (
+          (isSignedIn() && incoming().userId == request.auth.uid) ||
+          (incoming().recordedBy == 'visitor' && isPublishedWebinarOwner(incoming().webinarId, incoming().userId))
+        );
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(conversionId) && existing().userId == request.auth.uid;
+    }
+
+    match /webinar_analytics/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(eventId) &&
+        isValidWebinarAnalytics(incoming()) &&
+        incoming().createdAt == request.time &&
+        (
+          (isSignedIn() && incoming().userId == request.auth.uid) ||
+          isPublishedWebinarOwner(incoming().webinarId, incoming().userId)
+        );
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
+    }
+  }
+}

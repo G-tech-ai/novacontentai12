@@ -1,0 +1,1501 @@
+{
+  "test_user_1794227605582": {
+    "userId": "test_user_1794227605582",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1794227605584",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-11-09T12:33:25.583Z",
+        "updatedAt": "2026-11-09T12:33:25.583Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1794227605584_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1794227605584",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-09T12:33:25.586Z",
+        "updatedAt": "2026-11-09T12:33:25.591Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1794227605588",
+          "migratedAt": "2026-11-09T12:33:25.589Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1794227605588_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1794227605588",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 2000,
+        "status": "migrated",
+        "grantedAt": "2026-11-09T12:33:25.589Z",
+        "updatedAt": "2026-11-09T12:33:25.591Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1794227605584",
+          "migratedTo": "as_lic_t1_downgrade_1794227605590",
+          "migratedAt": "2026-11-09T12:33:25.591Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1794227605590_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1794227605590",
+        "tier": 1,
+        "initialAmount": 0,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-11-09T12:33:25.591Z",
+        "updatedAt": "2026-11-09T12:33:25.593Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1794227605588",
+          "refundedAt": "2026-11-09T12:33:25.593Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 0,
+    "updatedAt": "2026-11-09T12:33:25.593Z"
+  },
+  "test_user_1794227716820": {
+    "userId": "test_user_1794227716820",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1794227716821",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-11-09T12:35:16.820Z",
+        "updatedAt": "2026-11-09T12:35:16.820Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1794227716821_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1794227716821",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-09T12:35:16.822Z",
+        "updatedAt": "2026-11-09T12:35:16.823Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1794227716822",
+          "migratedAt": "2026-11-09T12:35:16.823Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1794227716822_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1794227716822",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-09T12:35:16.823Z",
+        "updatedAt": "2026-11-09T12:35:16.824Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1794227716821",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1794227716823",
+          "migratedAt": "2026-11-09T12:35:16.824Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1794227716823_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1794227716823",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-11-09T12:35:16.824Z",
+        "updatedAt": "2026-11-09T12:35:16.824Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1794227716822",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-11-09T12:35:16.824Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-11-09T12:35:16.824Z"
+  },
+  "reachekdave124@gmail.com": {
+    "userId": "reachekdave124@gmail.com",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1794227780472",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 2711,
+        "unspentAmount": 2706,
+        "status": "active",
+        "grantedAt": "2026-11-09T12:36:20.472Z",
+        "updatedAt": "2026-12-02T09:00:46.012Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      }
+    ],
+    "totalWalletBalance": 2706,
+    "updatedAt": "2026-12-02T09:00:46.012Z"
+  },
+  "test_user_1795379924151": {
+    "userId": "test_user_1795379924151",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1795379924152",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-11-22T20:38:44.152Z",
+        "updatedAt": "2026-11-22T20:38:44.152Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1795379924152_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1795379924152",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-22T20:38:44.154Z",
+        "updatedAt": "2026-11-22T20:38:44.157Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1795379924157",
+          "migratedAt": "2026-11-22T20:38:44.157Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1795379924157_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1795379924157",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-22T20:38:44.157Z",
+        "updatedAt": "2026-11-22T20:38:44.159Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1795379924152",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1795379924159",
+          "migratedAt": "2026-11-22T20:38:44.159Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1795379924159_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1795379924159",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-11-22T20:38:44.159Z",
+        "updatedAt": "2026-11-22T20:38:44.160Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1795379924157",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-11-22T20:38:44.160Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-11-22T20:38:44.160Z"
+  },
+  "test_user_1795481896155": {
+    "userId": "test_user_1795481896155",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1795481896156",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-11-24T00:58:16.155Z",
+        "updatedAt": "2026-11-24T00:58:16.155Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1795481896156_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1795481896156",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-24T00:58:16.159Z",
+        "updatedAt": "2026-11-24T00:58:16.162Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1795481896161",
+          "migratedAt": "2026-11-24T00:58:16.162Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1795481896161_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1795481896161",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-24T00:58:16.162Z",
+        "updatedAt": "2026-11-24T00:58:16.163Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1795481896156",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1795481896163",
+          "migratedAt": "2026-11-24T00:58:16.163Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1795481896163_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1795481896163",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-11-24T00:58:16.163Z",
+        "updatedAt": "2026-11-24T00:58:16.164Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1795481896161",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-11-24T00:58:16.164Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-11-24T00:58:16.164Z"
+  },
+  "test_user_1796034212330": {
+    "userId": "test_user_1796034212330",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796034212331",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-11-30T10:23:32.330Z",
+        "updatedAt": "2026-11-30T10:23:32.330Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796034212332_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796034212332",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-30T10:23:32.332Z",
+        "updatedAt": "2026-11-30T10:23:32.333Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796034212333",
+          "migratedAt": "2026-11-30T10:23:32.333Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796034212333_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796034212333",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-30T10:23:32.333Z",
+        "updatedAt": "2026-11-30T10:23:32.334Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796034212332",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796034212334",
+          "migratedAt": "2026-11-30T10:23:32.334Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796034212334_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796034212334",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-11-30T10:23:32.334Z",
+        "updatedAt": "2026-11-30T10:23:32.335Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796034212333",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-11-30T10:23:32.335Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-11-30T10:23:32.335Z"
+  },
+  "monthly_reset_test_1796034588354": {
+    "userId": "monthly_reset_test_1796034588354",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796034588355",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 10000,
+        "unspentAmount": 10000,
+        "status": "active",
+        "grantedAt": "2026-11-30T10:29:48.355Z",
+        "updatedAt": "2026-11-30T10:29:48.355Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as-monthly-1796034588354_t2",
+        "source": "appsumo",
+        "licenseKey": "as-monthly-1796034588354",
+        "tier": 2,
+        "initialAmount": 15000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-30T10:29:48.355Z",
+        "updatedAt": "2026-11-30T10:29:48.356Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "lastMonthlyResetAt": "2026-11-15T08:00:00.000Z",
+          "nextMonthlyResetAt": "2026-12-15T08:00:00.000Z",
+          "migratedTo": "as-monthly-t3-1796034588356",
+          "migratedAt": "2026-11-30T10:29:48.356Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as-monthly-t3-1796034588356_t3_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as-monthly-t3-1796034588356",
+        "tier": 3,
+        "initialAmount": 20000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-11-30T10:29:48.356Z",
+        "updatedAt": "2026-11-30T10:29:48.357Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 3,
+          "isUpgrade": true,
+          "previousLicenseKey": "as-monthly-1796034588354",
+          "rolledForwardFromPrevious": 15000,
+          "refundedAt": "2026-11-30T10:29:48.357Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 10000,
+    "updatedAt": "2026-11-30T10:29:48.357Z"
+  },
+  "test_user_1796034590101": {
+    "userId": "test_user_1796034590101",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796034590101",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-11-30T10:29:50.101Z",
+        "updatedAt": "2026-11-30T10:29:50.101Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796034590102_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796034590102",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-30T10:29:50.103Z",
+        "updatedAt": "2026-11-30T10:29:50.105Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796034590104",
+          "migratedAt": "2026-11-30T10:29:50.105Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796034590104_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796034590104",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-11-30T10:29:50.105Z",
+        "updatedAt": "2026-11-30T10:29:50.107Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796034590102",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796034590106",
+          "migratedAt": "2026-11-30T10:29:50.107Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796034590106_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796034590106",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-11-30T10:29:50.107Z",
+        "updatedAt": "2026-11-30T10:29:50.108Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796034590104",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-11-30T10:29:50.108Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-11-30T10:29:50.108Z"
+  },
+  "Bmmtc3YUH4UV5T1TVvjYPI37b5b2": {
+    "userId": "Bmmtc3YUH4UV5T1TVvjYPI37b5b2",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796116827246",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 258,
+        "unspentAmount": 252,
+        "status": "active",
+        "grantedAt": "2026-12-01T09:20:27.246Z",
+        "updatedAt": "2026-12-01T09:27:08.200Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      }
+    ],
+    "totalWalletBalance": 252,
+    "updatedAt": "2026-12-01T09:27:08.200Z"
+  },
+  "monthly_reset_test_1796118227705": {
+    "userId": "monthly_reset_test_1796118227705",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796118227706",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 10000,
+        "unspentAmount": 10000,
+        "status": "active",
+        "grantedAt": "2026-12-01T09:43:47.706Z",
+        "updatedAt": "2026-12-01T09:43:47.706Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as-monthly-1796118227705_t2",
+        "source": "appsumo",
+        "licenseKey": "as-monthly-1796118227705",
+        "tier": 2,
+        "initialAmount": 15000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-01T09:43:47.707Z",
+        "updatedAt": "2026-12-01T09:43:47.713Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "lastMonthlyResetAt": "2026-11-15T08:00:00.000Z",
+          "nextMonthlyResetAt": "2026-12-15T08:00:00.000Z",
+          "migratedTo": "as-monthly-t3-1796118227712",
+          "migratedAt": "2026-12-01T09:43:47.713Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as-monthly-t3-1796118227712_t3_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as-monthly-t3-1796118227712",
+        "tier": 3,
+        "initialAmount": 20000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-01T09:43:47.713Z",
+        "updatedAt": "2026-12-01T09:43:47.716Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 3,
+          "isUpgrade": true,
+          "previousLicenseKey": "as-monthly-1796118227705",
+          "rolledForwardFromPrevious": 15000,
+          "refundedAt": "2026-12-01T09:43:47.716Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 10000,
+    "updatedAt": "2026-12-01T09:43:47.716Z"
+  },
+  "test_user_1796118229281": {
+    "userId": "test_user_1796118229281",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796118229281",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-01T09:43:49.281Z",
+        "updatedAt": "2026-12-01T09:43:49.281Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796118229281_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796118229281",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-01T09:43:49.287Z",
+        "updatedAt": "2026-12-01T09:43:49.289Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796118229289",
+          "migratedAt": "2026-12-01T09:43:49.289Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796118229289_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796118229289",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-01T09:43:49.289Z",
+        "updatedAt": "2026-12-01T09:43:49.295Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796118229281",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796118229290",
+          "migratedAt": "2026-12-01T09:43:49.295Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796118229290_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796118229290",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-01T09:43:49.295Z",
+        "updatedAt": "2026-12-01T09:43:49.297Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796118229289",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-01T09:43:49.297Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-01T09:43:49.297Z"
+  },
+  "monthly_reset_test_1796118485934": {
+    "userId": "monthly_reset_test_1796118485934",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796118485934",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 10000,
+        "unspentAmount": 10000,
+        "status": "active",
+        "grantedAt": "2026-12-01T09:48:05.934Z",
+        "updatedAt": "2026-12-01T09:48:05.934Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as-monthly-1796118485934_t2",
+        "source": "appsumo",
+        "licenseKey": "as-monthly-1796118485934",
+        "tier": 2,
+        "initialAmount": 15000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-01T09:48:05.936Z",
+        "updatedAt": "2026-12-01T09:48:05.937Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "lastMonthlyResetAt": "2026-11-15T08:00:00.000Z",
+          "nextMonthlyResetAt": "2026-12-15T08:00:00.000Z",
+          "migratedTo": "as-monthly-t3-1796118485937",
+          "migratedAt": "2026-12-01T09:48:05.937Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as-monthly-t3-1796118485937_t3_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as-monthly-t3-1796118485937",
+        "tier": 3,
+        "initialAmount": 20000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-01T09:48:05.937Z",
+        "updatedAt": "2026-12-01T09:48:05.938Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 3,
+          "isUpgrade": true,
+          "previousLicenseKey": "as-monthly-1796118485934",
+          "rolledForwardFromPrevious": 15000,
+          "refundedAt": "2026-12-01T09:48:05.938Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 10000,
+    "updatedAt": "2026-12-01T09:48:05.938Z"
+  },
+  "test_user_1796118486896": {
+    "userId": "test_user_1796118486896",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796118486897",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-01T09:48:06.896Z",
+        "updatedAt": "2026-12-01T09:48:06.896Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796118486897_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796118486897",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-01T09:48:06.899Z",
+        "updatedAt": "2026-12-01T09:48:06.900Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796118486900",
+          "migratedAt": "2026-12-01T09:48:06.900Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796118486900_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796118486900",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-01T09:48:06.900Z",
+        "updatedAt": "2026-12-01T09:48:06.902Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796118486897",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796118486901",
+          "migratedAt": "2026-12-01T09:48:06.902Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796118486901_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796118486901",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-01T09:48:06.902Z",
+        "updatedAt": "2026-12-01T09:48:06.904Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796118486900",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-01T09:48:06.904Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-01T09:48:06.904Z"
+  },
+  "test_user_1796125179340": {
+    "userId": "test_user_1796125179340",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796125179340",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-01T11:39:39.340Z",
+        "updatedAt": "2026-12-01T11:39:39.340Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796125179343_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796125179343",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-01T11:39:39.346Z",
+        "updatedAt": "2026-12-01T11:39:39.349Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796125179349",
+          "migratedAt": "2026-12-01T11:39:39.349Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796125179349_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796125179349",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-01T11:39:39.349Z",
+        "updatedAt": "2026-12-01T11:39:39.351Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796125179343",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796125179351",
+          "migratedAt": "2026-12-01T11:39:39.351Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796125179351_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796125179351",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-01T11:39:39.351Z",
+        "updatedAt": "2026-12-01T11:39:39.353Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796125179349",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-01T11:39:39.353Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-01T11:39:39.353Z"
+  },
+  "test_user_1796139801953": {
+    "userId": "test_user_1796139801953",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796139801954",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-01T15:43:21.954Z",
+        "updatedAt": "2026-12-01T15:43:21.954Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796139801954_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796139801954",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-01T15:43:21.956Z",
+        "updatedAt": "2026-12-01T15:43:21.958Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796139801958",
+          "migratedAt": "2026-12-01T15:43:21.958Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796139801958_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796139801958",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-01T15:43:21.958Z",
+        "updatedAt": "2026-12-01T15:43:21.961Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796139801954",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796139801961",
+          "migratedAt": "2026-12-01T15:43:21.961Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796139801961_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796139801961",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-01T15:43:21.961Z",
+        "updatedAt": "2026-12-01T15:43:21.963Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796139801958",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-01T15:43:21.963Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-01T15:43:21.963Z"
+  },
+  "test_user_1796202021566": {
+    "userId": "test_user_1796202021566",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796202021566",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-02T09:00:21.566Z",
+        "updatedAt": "2026-12-02T09:00:21.566Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796202021567_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796202021567",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T09:00:21.569Z",
+        "updatedAt": "2026-12-02T09:00:21.572Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796202021572",
+          "migratedAt": "2026-12-02T09:00:21.572Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796202021572_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796202021572",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T09:00:21.572Z",
+        "updatedAt": "2026-12-02T09:00:21.575Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796202021567",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796202021573",
+          "migratedAt": "2026-12-02T09:00:21.575Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796202021573_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796202021573",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-02T09:00:21.575Z",
+        "updatedAt": "2026-12-02T09:00:21.576Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796202021572",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-02T09:00:21.576Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-02T09:00:21.576Z"
+  },
+  "test_user_1796202682054": {
+    "userId": "test_user_1796202682054",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796202682054",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-02T09:11:22.054Z",
+        "updatedAt": "2026-12-02T09:11:22.054Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796202682055_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796202682055",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T09:11:22.056Z",
+        "updatedAt": "2026-12-02T09:11:22.057Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796202682057",
+          "migratedAt": "2026-12-02T09:11:22.057Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796202682057_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796202682057",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T09:11:22.057Z",
+        "updatedAt": "2026-12-02T09:11:22.060Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796202682055",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796202682059",
+          "migratedAt": "2026-12-02T09:11:22.060Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796202682059_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796202682059",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-02T09:11:22.060Z",
+        "updatedAt": "2026-12-02T09:11:22.062Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796202682057",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-02T09:11:22.062Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-02T09:11:22.062Z"
+  },
+  "test_user_1796203697606": {
+    "userId": "test_user_1796203697606",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796203697607",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-02T09:28:17.606Z",
+        "updatedAt": "2026-12-02T09:28:17.606Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796203697607_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796203697607",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T09:28:17.609Z",
+        "updatedAt": "2026-12-02T09:28:17.612Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796203697611",
+          "migratedAt": "2026-12-02T09:28:17.612Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796203697611_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796203697611",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T09:28:17.612Z",
+        "updatedAt": "2026-12-02T09:28:17.614Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796203697607",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796203697613",
+          "migratedAt": "2026-12-02T09:28:17.614Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796203697613_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796203697613",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-02T09:28:17.614Z",
+        "updatedAt": "2026-12-02T09:28:17.615Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796203697611",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-02T09:28:17.615Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-02T09:28:17.615Z"
+  },
+  "test_user_1796218786321": {
+    "userId": "test_user_1796218786321",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796218786322",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-02T13:39:46.321Z",
+        "updatedAt": "2026-12-02T13:39:46.321Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796218786322_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796218786322",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T13:39:46.323Z",
+        "updatedAt": "2026-12-02T13:39:46.326Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796218786324",
+          "migratedAt": "2026-12-02T13:39:46.326Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796218786324_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796218786324",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T13:39:46.326Z",
+        "updatedAt": "2026-12-02T13:39:46.327Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796218786322",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796218786327",
+          "migratedAt": "2026-12-02T13:39:46.327Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796218786327_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796218786327",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-02T13:39:46.327Z",
+        "updatedAt": "2026-12-02T13:39:46.329Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796218786324",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-02T13:39:46.329Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-02T13:39:46.329Z"
+  },
+  "test_user_1796222195529": {
+    "userId": "test_user_1796222195529",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796222195529",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-02T14:36:35.529Z",
+        "updatedAt": "2026-12-02T14:36:35.529Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796222195530_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796222195530",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T14:36:35.532Z",
+        "updatedAt": "2026-12-02T14:36:35.533Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796222195533",
+          "migratedAt": "2026-12-02T14:36:35.533Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796222195533_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796222195533",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T14:36:35.533Z",
+        "updatedAt": "2026-12-02T14:36:35.535Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796222195530",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796222195535",
+          "migratedAt": "2026-12-02T14:36:35.535Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796222195535_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796222195535",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-02T14:36:35.535Z",
+        "updatedAt": "2026-12-02T14:36:35.537Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796222195533",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-02T14:36:35.537Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-02T14:36:35.537Z"
+  },
+  "test_user_1796223469136": {
+    "userId": "test_user_1796223469136",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796223469137",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-02T14:57:49.136Z",
+        "updatedAt": "2026-12-02T14:57:49.136Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796223469137_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796223469137",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T14:57:49.139Z",
+        "updatedAt": "2026-12-02T14:57:49.141Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796223469140",
+          "migratedAt": "2026-12-02T14:57:49.141Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796223469140_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796223469140",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-02T14:57:49.141Z",
+        "updatedAt": "2026-12-02T14:57:49.142Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796223469137",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796223469142",
+          "migratedAt": "2026-12-02T14:57:49.142Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796223469142_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796223469142",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-02T14:57:49.142Z",
+        "updatedAt": "2026-12-02T14:57:49.144Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796223469140",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-02T14:57:49.144Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-02T14:57:49.144Z"
+  },
+  "test_user_1796286218942": {
+    "userId": "test_user_1796286218942",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1796286218942",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 15000,
+        "unspentAmount": 15000,
+        "status": "active",
+        "grantedAt": "2026-12-03T08:23:38.942Z",
+        "updatedAt": "2026-12-03T08:23:38.942Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_1796286218943_t1",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_1796286218943",
+        "tier": 1,
+        "initialAmount": 5000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-03T08:23:38.945Z",
+        "updatedAt": "2026-12-03T08:23:38.948Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "migratedTo": "as_lic_t2_1796286218947",
+          "migratedAt": "2026-12-03T08:23:38.948Z"
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t2_1796286218947_t2_upgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t2_1796286218947",
+        "tier": 2,
+        "initialAmount": 10000,
+        "unspentAmount": 0,
+        "status": "migrated",
+        "grantedAt": "2026-12-03T08:23:38.948Z",
+        "updatedAt": "2026-12-03T08:23:38.949Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 2,
+          "isUpgrade": true,
+          "previousLicenseKey": "as_lic_t1_1796286218943",
+          "rolledForwardFromPrevious": 2000,
+          "migratedTo": "as_lic_t1_downgrade_1796286218949",
+          "migratedAt": "2026-12-03T08:23:38.949Z",
+          "downgradeToTier": 1
+        }
+      },
+      {
+        "grantId": "grant_appsumo_as_lic_t1_downgrade_1796286218949_t1_downgrade",
+        "source": "appsumo",
+        "licenseKey": "as_lic_t1_downgrade_1796286218949",
+        "tier": 1,
+        "initialAmount": 2000,
+        "unspentAmount": 0,
+        "status": "revoked",
+        "grantedAt": "2026-12-03T08:23:38.949Z",
+        "updatedAt": "2026-12-03T08:23:38.951Z",
+        "metadata": {
+          "marketplace": "AppSumo",
+          "tier": 1,
+          "isDowngrade": true,
+          "previousLicenseKey": "as_lic_t2_1796286218947",
+          "rolledForwardFromPrevious": 2000,
+          "refundedAt": "2026-12-03T08:23:38.951Z"
+        }
+      }
+    ],
+    "totalWalletBalance": 15000,
+    "updatedAt": "2026-12-03T08:23:38.951Z"
+  }
+}

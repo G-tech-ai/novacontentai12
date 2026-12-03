@@ -1,0 +1,904 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Registered user profile with subscription tier and credits balance",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "credits": { "type": "number" },
+        "creditResetType": { "type": "string", "enum": ["monthly_recurring", "trial_one_time", "one_time"] },
+        "monthlyCreditAllowance": { "type": "number" },
+        "lastMonthlyResetAt": { "type": "string", "format": "date-time" },
+        "nextMonthlyResetAt": { "type": "string", "format": "date-time" },
+        "plan": { "type": "string" },
+        "isPro": { "type": "boolean" },
+        "appsumoTier": { "type": "string" },
+        "appsumoLicenseKey": { "type": "string" },
+        "subscriptionStatus": { "type": "string" },
+        "billingPeriod": { "type": "string" },
+        "lastRedeemedCode": { "type": "string" },
+        "walletVersion": { "type": "number" },
+        "role": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid", "email"]
+    },
+    "CreditLedger": {
+      "title": "Authoritative Credit Ledger",
+      "description": "Server-authoritative AppSumo/DealMirror ledger and monthly recurring cycle state",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "balance": { "type": "number" },
+        "appsumoCredits": { "type": "number" },
+        "appsumoTier": { "type": "number" },
+        "dealMirrorCredits": { "type": "number" },
+        "creditResetType": { "type": "string", "enum": ["monthly_recurring", "trial_one_time", "one_time"] },
+        "monthlyCreditAllowance": { "type": "number" },
+        "lastMonthlyResetAt": { "type": "string", "format": "date-time" },
+        "nextMonthlyResetAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "balance"]
+    },
+    "CreditTransaction": {
+      "title": "Credit Wallet Transaction",
+      "description": "Immutable server-written audit ledger entry for credit debits, refunds, and monthly resets",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["debit", "refund", "grant", "monthly_reset", "revocation"] },
+        "operationKey": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "balanceBefore": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "type", "amount", "balanceBefore", "balanceAfter", "createdAt"]
+    },
+    "CreditIdempotency": {
+      "title": "Credit Idempotency Guard",
+      "description": "Server-managed idempotency record preventing duplicate deductions or redemptions",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "maxLength": 200 },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "transactionId"]
+    },
+    "AiGeneration": {
+      "title": "AI Generation Audit Record",
+      "description": "Server-written history of AI generations linked to wallet debits",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "operationKey": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "operationKey", "createdAt"]
+    },
+    "Project": {
+      "title": "Business Project",
+      "description": "User business workspace, brand context, and active project state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "industry": { "type": "string", "maxLength": 160 },
+        "tagline": { "type": "string", "maxLength": 300 },
+        "currentStage": { "type": "number" },
+        "completedDeliverablesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "name", "industry", "createdAt", "updatedAt"]
+    },
+    "CrmDeal": {
+      "title": "CRM Sales Deal",
+      "description": "Owner-managed prospective customer deal tracked across pipeline stages",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "company": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 254 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "industry": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "maxLength": 120 },
+        "tags": { "type": "array" },
+        "value": { "type": "number" },
+        "stage": { "type": "string", "enum": ["lead", "contacted", "meeting", "proposal", "won", "lost"] },
+        "date": { "type": "string", "maxLength": 64 },
+        "probability": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "nextFollowUpAt": { "type": "string", "maxLength": 64 },
+        "nextAction": { "type": "string", "maxLength": 240 },
+        "lostReason": { "type": "string", "maxLength": 300 },
+        "campaignId": { "type": "string", "maxLength": 128 },
+        "funnelId": { "type": "string", "maxLength": 128 },
+        "webinarId": { "type": "string", "maxLength": 128 },
+        "utmSource": { "type": "string", "maxLength": 160 },
+        "utmCampaign": { "type": "string", "maxLength": 160 },
+        "activities": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "name", "company", "value", "stage", "probability", "createdAt", "updatedAt"]
+    },
+    "Campaign": {
+      "title": "Marketing Campaign",
+      "description": "Coordinated multi-stage marketing campaign with strategy, copy suite, creative briefs, production visual ads, domain/funnel linkage, and launch assets",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 180 },
+        "objective": { "type": "string", "maxLength": 80 },
+        "funnelFramework": { "type": "string", "maxLength": 80 },
+        "funnelId": { "type": "string", "maxLength": 128 },
+        "publishedSiteId": { "type": "string", "maxLength": 128 },
+        "subdomainSlug": { "type": "string", "maxLength": 64 },
+        "customDomain": { "type": "string", "maxLength": 253 },
+        "utmSlug": { "type": "string", "maxLength": 128 },
+        "currentStage": { "type": "number" },
+        "completedStages": { "type": "array" },
+        "status": { "type": "string", "enum": ["draft", "in_progress", "ready", "active", "paused", "archived"] },
+        "brief": { "type": "object" },
+        "strategy": { "type": "object" },
+        "copySuite": { "type": "object" },
+        "creativeBriefs": { "type": "array" },
+        "creatives": { "type": "array" },
+        "destinationConfig": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "name", "objective", "currentStage", "status", "brief", "createdAt", "updatedAt"]
+    },
+    "CopywritingItem": {
+      "title": "Copywriting Snippet",
+      "description": "Marketing copy, chat prompts, and direct-response variations",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "type": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "content"]
+    },
+    "BlogPost": {
+      "title": "Blog Post",
+      "description": "Marketing guides, growth case studies, and business launching tutorials",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "slug": { "type": "string" },
+        "title": { "type": "string" },
+        "excerpt": { "type": "string" },
+        "content": { "type": "string" },
+        "category": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorAvatar": { "type": "string" },
+        "coverImage": { "type": "string" },
+        "readTime": { "type": "string" },
+        "publishedAt": { "type": "string" },
+        "tags": { "type": "array" },
+        "featured": { "type": "boolean" }
+      },
+      "required": ["id", "slug", "title", "content"]
+    },
+    "Conversation": {
+      "title": "Co-Founder Conversation",
+      "description": "Session history for Nova AI Business Co-Founder",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "projectId": { "type": "string" },
+        "messages": { "type": "array" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "title"]
+    },
+    "StoreProduct": {
+      "title": "Store Product",
+      "description": "Products created via AI or manual catalog entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "price": { "type": "number" },
+        "format": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string" },
+        "stock": { "type": "number" },
+        "variants": { "type": "array" },
+        "variantOptions": { "type": "array" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "title", "price"]
+    },
+    "StoreOrder": {
+      "title": "Store Order",
+      "description": "POS and online checkout orders",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "total": { "type": "number" },
+        "status": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "total"]
+    },
+    "RedemptionCode": {
+      "title": "DealMirror Redemption Code",
+      "description": "Lifetime voucher codes for DealMirror users and promotional top-ups",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "status": { "type": "string" },
+        "partner": { "type": "string" },
+        "plan": { "type": "string" },
+        "credits": { "type": "number" },
+        "maxRedemptions": { "type": "number" },
+        "timesRedeemed": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "redeemedAt": { "type": "string" },
+        "redeemedBy": { "type": "array" }
+      },
+      "required": ["code", "status", "credits", "plan"]
+    },
+    "RedemptionHistory": {
+      "title": "Redemption Audit Record",
+      "description": "Immutable log of redeemed promotional codes and upgraded user accounts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "code": { "type": "string" },
+        "partner": { "type": "string" },
+        "plan": { "type": "string" },
+        "creditsAdded": { "type": "number" },
+        "redeemedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "code", "creditsAdded"]
+    },
+    "AppSumoLicense": {
+      "title": "AppSumo License",
+      "description": "AppSumo Licensing API v2 purchase and activation records",
+      "type": "object",
+      "properties": {
+        "licenseKey": { "type": "string" },
+        "status": { "type": "string" },
+        "tier": { "type": "number" },
+        "planName": { "type": "string" },
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "previousLicenseKey": { "type": "string" },
+        "replacedBy": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "activatedAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["licenseKey", "status", "tier"]
+    },
+    "AppSumoEvent": {
+      "title": "AppSumo Webhook Event",
+      "description": "Idempotent audit record of verified AppSumo webhook lifecycle events",
+      "type": "object",
+      "properties": {
+        "fingerprint": { "type": "string" },
+        "licenseKey": { "type": "string" },
+        "event": { "type": "string" },
+        "payload": { "type": "object" },
+        "processedAt": { "type": "string" }
+      },
+      "required": ["fingerprint", "licenseKey", "event"]
+    },
+    "Funnel": {
+      "title": "Lead Generation Funnel",
+      "description": "Master lead generation funnel workspace configuration and traffic strategy",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "slug": { "type": "string" },
+        "templateId": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "businessName": { "type": "string" },
+        "industry": { "type": "string" },
+        "targetAudience": { "type": "string" },
+        "coreOffer": { "type": "string" },
+        "trafficStrategy": { "type": "object" },
+        "utmDefaults": { "type": "object" },
+        "customDomain": { "type": "string" },
+        "subdomainSlug": { "type": "string" },
+        "publishedSiteId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "publishedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "name", "slug", "status", "createdAt", "updatedAt"]
+    },
+    "FunnelStage": {
+      "title": "Funnel Stage",
+      "description": "Individual stage configuration within a lead generation funnel",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "userId": { "type": "string" },
+        "stageType": { "type": "string" },
+        "title": { "type": "string" },
+        "order": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "configured", "live"] },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "userId", "stageType", "title", "order", "status", "createdAt", "updatedAt"]
+    },
+    "LandingPage": {
+      "title": "Funnel Landing & Thank You Page",
+      "description": "Editable landing page and thank you page configuration for a funnel",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "userId": { "type": "string" },
+        "pageType": { "type": "string", "enum": ["landing", "thank_you"] },
+        "slug": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "config": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "userId", "pageType", "slug", "status", "config", "createdAt", "updatedAt"]
+    },
+    "LeadMagnet": {
+      "title": "Lead Magnet Deliverable",
+      "description": "AI-generated or custom downloadable resource delivered after opt-in",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "format": { "type": "string" },
+        "deliveryMethod": { "type": "string", "enum": ["hosted_workbook", "external_url"] },
+        "externalUrl": { "type": "string" },
+        "content": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "userId", "title", "format", "deliveryMethod", "createdAt", "updatedAt"]
+    },
+    "LeadForm": {
+      "title": "Lead Capture Form",
+      "description": "Customizable multi-field opt-in form schema attached to a funnel landing page",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "submitButtonText": { "type": "string" },
+        "requireConsent": { "type": "boolean" },
+        "consentLabel": { "type": "string" },
+        "fields": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "userId", "title", "submitButtonText", "fields", "createdAt", "updatedAt"]
+    },
+    "PublicFunnel": {
+      "title": "Published Public Funnel View",
+      "description": "PII-free published projection readable by anonymous visitors at /f/:slug",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "userId": { "type": "string" },
+        "slug": { "type": "string" },
+        "status": { "type": "string", "enum": ["published", "unpublished"] },
+        "businessName": { "type": "string" },
+        "landingPage": { "type": "object" },
+        "thankYouPage": { "type": "object" },
+        "formConfig": { "type": "object" },
+        "leadMagnetSummary": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "userId", "slug", "status", "businessName", "landingPage", "thankYouPage", "formConfig", "createdAt", "updatedAt"]
+    },
+    "FormSubmission": {
+      "title": "Form Submission",
+      "description": "Visitor form submission payload captured from a published funnel landing page",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "formId": { "type": "string" },
+        "userId": { "type": "string" },
+        "leadId": { "type": "string" },
+        "firstName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "phone": { "type": "string" },
+        "company": { "type": "string" },
+        "answers": { "type": "object" },
+        "utmSource": { "type": "string" },
+        "utmMedium": { "type": "string" },
+        "utmCampaign": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "formId", "userId", "leadId", "firstName", "email", "createdAt"]
+    },
+    "FunnelLead": {
+      "title": "Funnel Lead",
+      "description": "Captured lead synced with CRM deals and nurturing sequences",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "userId": { "type": "string" },
+        "submissionId": { "type": "string" },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "phone": { "type": "string" },
+        "company": { "type": "string" },
+        "source": { "type": "string" },
+        "utmSource": { "type": "string" },
+        "utmCampaign": { "type": "string" },
+        "stage": { "type": "string", "enum": ["new", "nurturing", "qualified", "converted", "lost"] },
+        "leadMagnetDelivered": { "type": "boolean" },
+        "welcomeEmailStatus": { "type": "string" },
+        "currentSequenceStep": { "type": "number" },
+        "conversionValue": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "userId", "firstName", "email", "stage", "conversionValue", "createdAt", "updatedAt"]
+    },
+    "EmailSequence": {
+      "title": "Email Nurturing Sequence",
+      "description": "Multi-step automated welcome and follow-up email sequence linked to a funnel",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "paused"] },
+        "steps": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "userId", "name", "status", "steps", "createdAt", "updatedAt"]
+    },
+    "AutomationConfig": {
+      "title": "Funnel Automation Configuration",
+      "description": "Trigger-action automation rules connecting submissions, CRM, email, and conversions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "trigger": { "type": "string" },
+        "action": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "executionsCount": { "type": "number" },
+        "lastRunAt": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "userId", "name", "trigger", "action", "enabled", "createdAt", "updatedAt"]
+    },
+    "ConversionEvent": {
+      "title": "Sales Conversion Event",
+      "description": "Recorded purchase, booking, or upsell conversion attributed to a funnel and lead",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "userId": { "type": "string" },
+        "leadId": { "type": "string" },
+        "leadEmail": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["sale", "booking", "upsell"] },
+        "offerName": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "utmSource": { "type": "string" },
+        "recordedBy": { "type": "string", "enum": ["visitor", "owner"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "userId", "eventType", "offerName", "amount", "currency", "recordedBy", "createdAt"]
+    },
+    "AnalyticsEvent": {
+      "title": "Funnel Analytics Event",
+      "description": "Behavioral telemetry event emitted during real visitor and sequence interactions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "funnelId": { "type": "string" },
+        "userId": { "type": "string" },
+        "leadId": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["page_view", "form_start", "form_submit", "lead_magnet_download", "thank_you_view", "cta_click", "email_sent", "conversion"] },
+        "pageSlug": { "type": "string" },
+        "utmSource": { "type": "string" },
+        "utmMedium": { "type": "string" },
+        "utmCampaign": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "funnelId", "userId", "eventType", "pageSlug", "createdAt"]
+    },
+    "WebinarFunnel": {
+      "title": "Webinar Funnel",
+      "description": "Complete webinar funnel workspace configuration, strategy, schedule, hosting, pages, emails, automations, and sales offer",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "slug": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "targetAudience": { "type": "string" },
+        "presenterName": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published", "scheduled", "live", "completed", "cancelled"] },
+        "format": { "type": "string", "enum": ["live", "automated", "evergreen", "on_demand"] },
+        "scheduledAt": { "type": "string" },
+        "timezone": { "type": "string" },
+        "durationMinutes": { "type": "number" },
+        "platformConfig": { "type": "object" },
+        "strategy": { "type": "object" },
+        "registrationPage": { "type": "object" },
+        "registrationForm": { "type": "object" },
+        "confirmationPage": { "type": "object" },
+        "replayPage": { "type": "object" },
+        "salesOffer": { "type": "object" },
+        "reminderEmails": { "type": "array" },
+        "followUpGroups": { "type": "array" },
+        "automations": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "slug", "status", "createdAt", "updatedAt"]
+    },
+    "PublicWebinar": {
+      "title": "Public Webinar Projection",
+      "description": "PII-free public webinar landing, form, schedule, and offer projection readable by visitors",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "webinarId": { "type": "string" },
+        "userId": { "type": "string" },
+        "slug": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published", "scheduled", "live", "completed", "cancelled"] },
+        "businessName": { "type": "string" },
+        "title": { "type": "string" },
+        "format": { "type": "string" },
+        "scheduledAt": { "type": "string" },
+        "timezone": { "type": "string" },
+        "durationMinutes": { "type": "number" },
+        "registrationPage": { "type": "object" },
+        "registrationForm": { "type": "object" },
+        "confirmationPage": { "type": "object" },
+        "replayPage": { "type": "object" },
+        "salesOffer": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "webinarId", "userId", "slug", "status", "title", "createdAt", "updatedAt"]
+    },
+    "WebinarRegistration": {
+      "title": "Webinar Registration",
+      "description": "Visitor registration record with UTM attribution, attendance status, watch metrics, tags, and conversion tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "webinarId": { "type": "string" },
+        "userId": { "type": "string" },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "phone": { "type": "string" },
+        "company": { "type": "string" },
+        "timezone": { "type": "string" },
+        "customAnswers": { "type": "object" },
+        "trafficSource": { "type": "string" },
+        "utmSource": { "type": "string" },
+        "utmMedium": { "type": "string" },
+        "utmCampaign": { "type": "string" },
+        "attendanceStatus": { "type": "string", "enum": ["registered", "attended", "did_not_attend", "watched_recording", "converted"] },
+        "attendanceDurationMin": { "type": "number" },
+        "joinedAt": { "type": "string" },
+        "leftAt": { "type": "string" },
+        "leadTags": { "type": "array" },
+        "followUpStatus": { "type": "string" },
+        "conversionValue": { "type": "number" },
+        "unsubscribed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "webinarId", "userId", "firstName", "email", "attendanceStatus", "conversionValue", "createdAt", "updatedAt"]
+    },
+    "WebinarPresentation": {
+      "title": "Webinar Presentation Deck",
+      "description": "Structured AI-generated or edited webinar teaching presentation sections and speaker notes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "webinarId": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "sections": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "webinarId", "userId", "title", "sections", "createdAt", "updatedAt"]
+    },
+    "WebinarConversion": {
+      "title": "Webinar Conversion Event",
+      "description": "Tracked webinar offer CTA clicks, consultation bookings, enquiries, or confirmed sales",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "webinarId": { "type": "string" },
+        "userId": { "type": "string" },
+        "registrationId": { "type": "string" },
+        "registrantEmail": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["sale", "booking", "enquiry", "cta_click"] },
+        "verifiedPurchase": { "type": "boolean" },
+        "offerName": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "utmSource": { "type": "string" },
+        "recordedBy": { "type": "string", "enum": ["visitor", "owner"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "webinarId", "userId", "eventType", "offerName", "amount", "currency", "recordedBy", "createdAt"]
+    },
+    "WebinarAnalytics": {
+      "title": "Webinar Analytics Event",
+      "description": "Behavioral analytics events across registration page views, submissions, calendar adds, joins, replays, and offer CTAs",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "webinarId": { "type": "string" },
+        "userId": { "type": "string" },
+        "registrationId": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["registration_page_view", "form_start", "registration_submit", "confirmation_view", "add_to_calendar", "join_click", "replay_view", "offer_cta_click", "email_sent", "conversion"] },
+        "pageSlug": { "type": "string" },
+        "utmSource": { "type": "string" },
+        "utmMedium": { "type": "string" },
+        "utmCampaign": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "webinarId", "userId", "eventType", "pageSlug", "createdAt"]
+    },
+    "PublishedSite": {
+      "title": "Published Site Projection",
+      "description": "Public-safe published website and funnel host mapping for subdomains and custom domains",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "businessName": { "type": "string", "maxLength": 160 },
+        "subdomainSlug": { "type": "string", "maxLength": 64 },
+        "subdomainHostname": { "type": "string", "maxLength": 253 },
+        "customDomain": { "type": "string", "maxLength": 253 },
+        "targetType": { "type": "string", "enum": ["page_architect", "campaign_landing", "funnel", "webinar"] },
+        "funnelSlug": { "type": "string", "maxLength": 128 },
+        "pageCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["published", "unpublished"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "projectId", "businessName", "subdomainSlug", "subdomainHostname", "targetType", "status", "createdAt", "updatedAt"]
+    },
+    "DomainBinding": {
+      "title": "Domain & Subdomain Binding",
+      "description": "Owner-managed subdomain and custom domain DNS/SSL verification state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "siteId": { "type": "string", "maxLength": 128 },
+        "hostname": { "type": "string", "maxLength": 253 },
+        "type": { "type": "string", "enum": ["subdomain", "custom"] },
+        "subdomainSlug": { "type": "string", "maxLength": 64 },
+        "targetType": { "type": "string", "enum": ["page_architect", "campaign_landing", "funnel", "webinar"] },
+        "verificationToken": { "type": "string", "maxLength": 128 },
+        "txtHost": { "type": "string", "maxLength": 253 },
+        "cnameTarget": { "type": "string", "maxLength": 253 },
+        "aRecordIp": { "type": "string", "maxLength": 64 },
+        "txtVerified": { "type": "boolean" },
+        "routingVerified": { "type": "boolean" },
+        "sslStatus": { "type": "string", "enum": ["pending", "issuing", "active", "error"] },
+        "status": { "type": "string", "enum": ["pending_dns", "dns_verified", "ssl_active", "active", "error"] },
+        "lastCheckedAt": { "type": "string", "maxLength": 64 },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "projectId", "siteId", "hostname", "type", "targetType", "verificationToken", "txtVerified", "routingVerified", "sslStatus", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/appsumoLicenses/{licenseKey}": {
+      "schema": "AppSumoLicense",
+      "description": "AppSumo customer licenses and active tier state"
+    },
+    "/appsumoEvents/{eventId}": {
+      "schema": "AppSumoEvent",
+      "description": "Audit trail and idempotency registry of processed AppSumo webhooks"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles, verification metadata, and read-only server-managed credit/entitlement fields"
+    },
+    "/users/{userId}/credit_transactions/{txId}": {
+      "schema": "CreditTransaction",
+      "description": "Immutable server-written wallet transaction history"
+    },
+    "/users/{userId}/credit_idempotency/{keyId}": {
+      "schema": "CreditIdempotency",
+      "description": "Server-managed idempotency records for atomic wallet operations"
+    },
+    "/users/{userId}/ai_generations/{generationId}": {
+      "schema": "AiGeneration",
+      "description": "Server-written AI generation audit records"
+    },
+    "/creditLedgers/{userId}": {
+      "schema": "CreditLedger",
+      "description": "Server-authoritative AppSumo and DealMirror credit ledger and monthly reset schedule"
+    },
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Business project workspaces synced across sessions and devices"
+    },
+    "/crm_deals/{dealId}": {
+      "schema": "CrmDeal",
+      "description": "Owner-managed CRM sales pipeline deals synced across sessions and devices"
+    },
+    "/campaigns/{campaignId}": {
+      "schema": "Campaign",
+      "description": "Marketing campaign projects and production assets"
+    },
+    "/copywriting_items/{itemId}": {
+      "schema": "CopywritingItem",
+      "description": "Saved copywriting content and chat transcripts"
+    },
+    "/blog_posts/{postId}": {
+      "schema": "BlogPost",
+      "description": "Published blog posts and articles"
+    },
+    "/conversations/{conversationId}": {
+      "schema": "Conversation",
+      "description": "AI Co-Founder chat threads"
+    },
+    "/store_products/{productId}": {
+      "schema": "StoreProduct",
+      "description": "User store products and catalog items"
+    },
+    "/store_orders/{orderId}": {
+      "schema": "StoreOrder",
+      "description": "User store orders and POS transactions"
+    },
+    "/redemptionCodes/{codeId}": {
+      "schema": "RedemptionCode",
+      "description": "DealMirror redemption voucher records and availability status"
+    },
+    "/redemptionHistory/{historyId}": {
+      "schema": "RedemptionHistory",
+      "description": "Chronological audit log of redeemed vouchers"
+    },
+    "/funnels/{funnelId}": {
+      "schema": "Funnel",
+      "description": "Owner-managed lead generation funnels"
+    },
+    "/funnel_stages/{stageId}": {
+      "schema": "FunnelStage",
+      "description": "Ordered configuration stages belonging to funnels"
+    },
+    "/landing_pages/{pageId}": {
+      "schema": "LandingPage",
+      "description": "Landing and thank you pages for lead generation funnels"
+    },
+    "/lead_magnets/{magnetId}": {
+      "schema": "LeadMagnet",
+      "description": "Downloadable lead magnet deliverables"
+    },
+    "/lead_forms/{formId}": {
+      "schema": "LeadForm",
+      "description": "Lead capture form schemas"
+    },
+    "/public_funnels/{funnelId}": {
+      "schema": "PublicFunnel",
+      "description": "Published public-safe funnel projection for unauthenticated visitor rendering"
+    },
+    "/form_submissions/{submissionId}": {
+      "schema": "FormSubmission",
+      "description": "Submitted form entries collected from visitors and read by funnel owners"
+    },
+    "/leads/{leadId}": {
+      "schema": "FunnelLead",
+      "description": "Captured leads synced with CRM deals and nurturing sequences"
+    },
+    "/email_sequences/{sequenceId}": {
+      "schema": "EmailSequence",
+      "description": "Automated welcome and follow-up email sequences"
+    },
+    "/automation_configs/{configId}": {
+      "schema": "AutomationConfig",
+      "description": "Automation workflow rules attached to lead generation funnels"
+    },
+    "/conversion_events/{eventId}": {
+      "schema": "ConversionEvent",
+      "description": "Sales and booking conversion records"
+    },
+    "/analytics_events/{eventId}": {
+      "schema": "AnalyticsEvent",
+      "description": "Page view, opt-in, download, email, and conversion tracking events"
+    },
+    "/webinars/{webinarId}": {
+      "schema": "WebinarFunnel",
+      "description": "Owner-managed webinar funnels and full configuration"
+    },
+    "/public_webinars/{webinarId}": {
+      "schema": "PublicWebinar",
+      "description": "Published public-safe webinar registration, schedule, and offer projection"
+    },
+    "/webinar_registrations/{regId}": {
+      "schema": "WebinarRegistration",
+      "description": "Webinar registrants with attendance status, tags, and conversion attribution"
+    },
+    "/webinar_presentations/{presentationId}": {
+      "schema": "WebinarPresentation",
+      "description": "Structured webinar slide/section outlines and speaker notes"
+    },
+    "/webinar_conversions/{conversionId}": {
+      "schema": "WebinarConversion",
+      "description": "Webinar sales, bookings, enquiries, and CTA click conversion events"
+    },
+    "/webinar_analytics/{eventId}": {
+      "schema": "WebinarAnalytics",
+      "description": "Webinar analytics events across registration, confirmation, calendar, join, replay, and offers"
+    },
+    "/published_sites/{siteId}": {
+      "schema": "PublishedSite",
+      "description": "Published multi-page site projections mapped to subdomains and custom domains"
+    },
+    "/domain_bindings/{bindingId}": {
+      "schema": "DomainBinding",
+      "description": "Owner-managed subdomain and custom domain DNS verification records"
+    }
+  }
+}

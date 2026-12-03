@@ -1,0 +1,156 @@
+{
+  "Bmmtc3YUH4UV5T1TVvjYPI37b5b2": {
+    "credits": 258,
+    "redeemedCodes": [],
+    "plan": "Starter Free (300 Credits)",
+    "isPro": true
+  },
+  "reachekdave124@gmail.com": {
+    "credits": 2706,
+    "redeemedCodes": [],
+    "plan": "Starter Monthly ($29/mo)",
+    "isPro": true
+  },
+  "test_single_use_user": {
+    "credits": 500,
+    "redeemedCodes": [
+      "NOVA-MARKETER-200"
+    ],
+    "plan": "Marketer Trial Pack (200 Credits)",
+    "isPro": true
+  },
+  "tester1": {
+    "credits": 5300,
+    "redeemedCodes": [
+      "DM-TESTCODE-1111"
+    ],
+    "plan": "Starter Lifetime (5,000 Credits)",
+    "isPro": true
+  },
+  "test_user_a": {
+    "credits": 5300,
+    "redeemedCodes": [
+      "DM-NEWTEST-9999"
+    ],
+    "plan": "Starter Lifetime (5,000 Credits)",
+    "isPro": true
+  },
+  "unit_tester_1": {
+    "credits": 5300,
+    "redeemedCodes": [
+      "DM-UNIT-TEST-SINGLE-1"
+    ],
+    "plan": "Starter Lifetime (5,000 Credits)",
+    "isPro": true
+  },
+  "customer_1": {
+    "credits": 5300,
+    "redeemedCodes": [
+      "DM-FUJN-NP7R-H8FR"
+    ],
+    "plan": "Starter Lifetime (5,000 Credits)",
+    "isPro": true
+  },
+  "customer_x": {
+    "credits": 5300,
+    "redeemedCodes": [
+      "DEALMIRROR-5K"
+    ],
+    "plan": "Starter Lifetime (5,000 Credits)",
+    "isPro": true
+  },
+  "verify_user_1": {
+    "credits": 5300,
+    "redeemedCodes": [
+      "DM-UNIT-TEST-SINGLE-USE-001"
+    ],
+    "plan": "Starter Lifetime (5,000 Credits)",
+    "isPro": true
+  },
+  "test_customer_1": {
+    "credits": 35300,
+    "redeemedCodes": [
+      "DM-T3-GVWX-QKBW-V7YJ"
+    ],
+    "plan": "Agency Lifetime (35,000 Credits)",
+    "isPro": true
+  },
+  "test_customer_3": {
+    "credits": 15300,
+    "redeemedCodes": [
+      "DM-T2-ENRT-LFHW-2WUH"
+    ],
+    "plan": "Business Lifetime (15,000 Credits)",
+    "isPro": true
+  },
+  "test_customer_5": {
+    "credits": 5300,
+    "redeemedCodes": [
+      "DM-VXWL-M2U9-HXFM"
+    ],
+    "plan": "Starter Lifetime (5,000 Credits)",
+    "isPro": true
+  },
+  "demo_user": {
+    "credits": 297,
+    "redeemedCodes": [],
+    "plan": "Starter Free (300 Credits)",
+    "isPro": true
+  },
+  "test_tester": {
+    "credits": 297,
+    "redeemedCodes": [],
+    "plan": "Starter Free (300 Credits)",
+    "isPro": true
+  },
+  "usr_reachekdave124_gmail_com": {
+    "credits": 299,
+    "redeemedCodes": [],
+    "plan": "Starter Free",
+    "isPro": true
+  },
+  "test_user": {
+    "credits": 290,
+    "redeemedCodes": [],
+    "plan": "Starter Free (300 Credits)",
+    "isPro": true
+  },
+  "test_user_eval": {
+    "credits": 260,
+    "redeemedCodes": [],
+    "plan": "Starter Free (300 Credits)",
+    "isPro": true
+  },
+  "test_user_onboarding": {
+    "credits": 260,
+    "redeemedCodes": [],
+    "plan": "Starter Free (300 Credits)",
+    "isPro": true
+  },
+  "guest_user": {
+    "credits": 295,
+    "redeemedCodes": [],
+    "plan": "Starter Free (300 Credits)",
+    "isPro": true
+  },
+  "usr_founder_novacontentai_com": {
+    "credits": 300,
+    "redeemedCodes": [],
+    "plan": "Starter Free",
+    "isPro": true
+  },
+  "test-user-dave": {
+    "credits": 35290,
+    "redeemedCodes": [
+      "DM-T3-UG26-KJ56-FMPA"
+    ],
+    "plan": "Agency Lifetime",
+    "isPro": true
+  },
+  "smoke_test_guest": {
+    "credits": 300,
+    "redeemedCodes": [],
+    "plan": "Starter Free (300 Credits)",
+    "isPro": true
+  }
+}

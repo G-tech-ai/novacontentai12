@@ -1,0 +1,8 @@
+{
+  "name": "NovaContentAI",
+  "description": "AI-Powered Business Growth Operating System - Funnels, Creatives, Landing Pages & Multi-channel Campaigns.",
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "permissions": []
+}
