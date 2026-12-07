@@ -166,7 +166,7 @@ export const VerifyEmailPage: React.FC<VerifyEmailPageProps> = ({
                     {status === 'error' ? 'Verification Link Issue' : 'Verify Your Email'}
                   </h1>
                   <p className="text-xs text-[#52545A] mt-1 leading-relaxed">
-                    {message || 'Enter your email address and 6-digit verification code from your inbox.'}
+                    {message || 'Enter your email address and the verification link or 6-digit code from your email. Be sure to check your Spam or Junk folder if you do not see it in your inbox.'}
                   </p>
                 </div>
               </div>

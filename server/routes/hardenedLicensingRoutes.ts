@@ -288,7 +288,9 @@ export function createHardenedAppSumoRouter(deps: HardenedLicensingDeps): Router
     const signature =
       readHeaderStr(req.headers['x-appsumo-signature']) ??
       readHeaderStr(req.headers['x-appsumo-signature-256']) ??
+      readHeaderStr(req.headers['x-appsumo-signature-sha256']) ??
       readHeaderStr(req.headers['x-appsumo-hmac-sha256']) ??
+      readHeaderStr(req.headers['x-appsumo-hmac']) ??
       readHeaderStr(req.headers['x-webhook-signature']) ??
       readHeaderStr(req.headers['message-authenticity']);
     const rawBody = Buffer.isBuffer((req as any).rawBody)
@@ -297,7 +299,9 @@ export function createHardenedAppSumoRouter(deps: HardenedLicensingDeps): Router
         ? (req as any).rawBody
         : typeof req.body === 'string'
           ? req.body
-          : JSON.stringify(req.body || {});
+          : req.headers['content-length'] === '0'
+            ? ''
+            : JSON.stringify(req.body || {});
 
     const bodyObj = parseWebhookBody(req, rawBody);
     const candidateEvent = String(
@@ -367,7 +371,7 @@ export function createHardenedAppSumoRouter(deps: HardenedLicensingDeps): Router
         }
 
         console.warn(
-          `[APPSUMO WEBHOOK] Rejected event=${eventName} hasTs=${timestamp !== undefined} hasSig=${signature !== undefined} reason=${verification.reason}`
+          `[APPSUMO WEBHOOK] Rejected event=${eventName} hasTs=${timestamp !== undefined} hasSig=${signature !== undefined} reason=${verification.reason} rawBytes=${Buffer.byteLength(rawBody)} hasRawBuf=${Buffer.isBuffer((req as any).rawBody)} contentType=${req.headers['content-type'] || 'none'} skewMs=${verification.skewMs ?? 'na'} secretVars=[${(verification.configuredSecretVars || []).join(',')}]`
         );
         return res.status(401).json({
           event: eventName,

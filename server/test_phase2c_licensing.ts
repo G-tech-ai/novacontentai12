@@ -1043,7 +1043,129 @@ async function runTests() {
       }
     });
 
-    console.log(`\nALL PHASE 2C LICENSING TESTS PASSED: ${passed}/11 passed, 0 failed (isolated harness)`);
+    // 12. Regression checks: trailing slash, micro/nano timestamps, header & secret aliases, in-place upgrade, hyphenated permission-denied fallback
+    await test('12. Trailing slash, micro/nano timestamps, secret/header aliases, in-place upgrade & hyphenated fallback', async () => {
+      const prevEnv = { ...mockEnv };
+      try {
+        mockEnv = {
+          APPSUMO_API_KEY: '  "quoted_alias_secret_123"  ',
+          APPSUMO_LICENSING_KEY: 'licensing_key_alias_456',
+          APPSUMO_WEBHOOK_SIGNING_SECRET: 'signing_secret_alias_789',
+        };
+
+        // 12a. Trailing slash /api/appsumo/webhook/ with microsecond timestamp + x-appsumo-hmac header + sha256= prefix
+        const microTs = String(Date.now() * 1000);
+        const microRaw = JSON.stringify({ event: 'activate', license_key: 'as-slash-micro-1111', test: false });
+        const microSig =
+          'sha256=' +
+          crypto
+            .createHmac('sha256', 'signing_secret_alias_789')
+            .update(`${microTs}${microRaw}`)
+            .digest('hex');
+
+        const slashRes = await fetch(`${baseUrl}/api/appsumo/webhook/`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-appsumo-timestamp': microTs,
+            'x-appsumo-hmac': microSig,
+          },
+          body: microRaw,
+        });
+        assert.equal(slashRes.status, 200);
+        assert.equal((await slashRes.json()).success, true);
+        assert.equal(db.peek('appsumoLicenses/as-slash-micro-1111')?.status, 'active');
+
+        // 12b. Nanosecond timestamp + quoted secret + x-appsumo-signature-sha256 header
+        const nanoTs = String(Date.now() * 1_000_000);
+        const nanoRaw = JSON.stringify({ event: 'activate', license_key: 'as-nano-2222', test: false });
+        const nanoSig = crypto
+          .createHmac('sha256', 'quoted_alias_secret_123')
+          .update(`${nanoTs}${nanoRaw}`)
+          .digest('hex');
+        const nanoRes = await fetch(`${baseUrl}/api/appsumo/webhook`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-appsumo-timestamp': nanoTs,
+            'x-appsumo-signature-sha256': nanoSig,
+          },
+          body: nanoRaw,
+        });
+        assert.equal(nanoRes.status, 200);
+        assert.equal((await nanoRes.json()).success, true);
+
+        // 12c. In-place upgrade where prev_license_key === license_key stays active (not marked migrated)
+        const upgTs = String(Math.floor(Date.now() / 1000));
+        const upgRaw = JSON.stringify({
+          event: 'upgrade',
+          license_key: 'as-nano-2222',
+          prev_license_key: 'as-nano-2222',
+          tier: 2,
+          test: false,
+        });
+        const upgSig = crypto
+          .createHmac('sha256', 'licensing_key_alias_456')
+          .update(`${upgTs}${upgRaw}`)
+          .digest('hex');
+        const upgRes = await fetch(`${baseUrl}/api/appsumo/webhook`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-appsumo-timestamp': upgTs,
+            'x-appsumo-signature': upgSig,
+          },
+          body: upgRaw,
+        });
+        assert.equal(upgRes.status, 200);
+        assert.equal((await upgRes.json()).success, true);
+        assert.equal(db.peek('appsumoLicenses/as-nano-2222')?.status, 'active');
+        assert.equal(db.peek('appsumoLicenses/as-nano-2222')?.tier, 2);
+        assert.equal(db.peek('appsumoLicenses/as-nano-2222')?.previousLicenseKey, null);
+
+        // 12d. Hyphenated 'permission-denied' error triggers fallback cleanly
+        const hyphenApp = express();
+        hyphenApp.use(express.json({ verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
+        hyphenApp.use('/api/appsumo', createHardenedAppSumoRouter({
+          getDb: () => ({
+            collection: () => ({ doc: () => ({}) }),
+            runTransaction: async () => { throw new Error('permission-denied: Missing or insufficient permissions'); },
+          } as unknown as FirestoreLike),
+          authOptions,
+          providerGateway,
+          processWebhookFallback: async (payload) => ({ event: payload.event, success: true, status: 'event_processed' }),
+        }));
+        const hSrv = await new Promise<http.Server>((resolve) => {
+          const s = hyphenApp.listen(0, '127.0.0.1', () => resolve(s));
+        });
+        try {
+          const hUrl = `http://127.0.0.1:${(hSrv.address() as any).port}`;
+          const hTs = String(Math.floor(Date.now() / 1000));
+          const hRaw = JSON.stringify({ event: 'activate', license_key: 'as-hyphen-pd-3333', test: false });
+          const hSig = crypto
+            .createHmac('sha256', 'licensing_key_alias_456')
+            .update(`${hTs}${hRaw}`)
+            .digest('hex');
+          const hRes = await fetch(`${hUrl}/api/appsumo/webhook`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-appsumo-timestamp': hTs,
+              'x-appsumo-signature': hSig,
+            },
+            body: hRaw,
+          });
+          assert.equal(hRes.status, 200);
+          assert.equal((await hRes.json()).success, true);
+        } finally {
+          await new Promise<void>((resolve) => hSrv.close(() => resolve()));
+        }
+      } finally {
+        mockEnv = prevEnv;
+      }
+    });
+
+    console.log(`\nALL PHASE 2C LICENSING TESTS PASSED: ${passed}/12 passed, 0 failed (isolated harness)`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

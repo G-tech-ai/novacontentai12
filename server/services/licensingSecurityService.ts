@@ -165,7 +165,7 @@ export interface AppSumoFallbackStore {
 export function isFirestoreRuntimeUnavailableError(err: unknown): boolean {
   const code = (err as any)?.code;
   const msg = String((err as any)?.message || err || '');
-  const upperMsg = msg.toUpperCase();
+  const upperMsg = msg.toUpperCase().replace(/-/g, '_');
   const grpcUnavailableCodes = new Set([2, 4, 5, 7, 8, 9, 10, 13, 14, 16]);
   return (
     err instanceof WalletFirestoreUnavailableError ||
@@ -254,20 +254,34 @@ function getStrictPendingTokenSecret(gateway?: AppSumoProviderGateway): string {
   return secret;
 }
 
+const APPSUMO_WEBHOOK_SECRET_ENV_KEYS = [
+  'APPSUMO_WEBHOOK_SECRET',
+  'APPSUMO_API_KEY',
+  'APPSUMO_LICENSING_KEY',
+  'APPSUMO_PRIVATE_KEY',
+  'APPSUMO_WEBHOOK_PRIVATE_KEY',
+  'APPSUMO_WEBHOOK_SIGNING_SECRET',
+  'APPSUMO_SIGNING_SECRET',
+  'APPSUMO_WEBHOOK_KEY',
+  'APPSUMO_CLIENT_SECRET',
+  'APPSUMO_SECRET_KEY',
+  'APPSUMO_SECRET',
+  'private_key',
+] as const;
+
+export function getConfiguredAppSumoWebhookSecretVarNames(gateway?: AppSumoProviderGateway): string[] {
+  const env = getEnvMap(gateway);
+  return APPSUMO_WEBHOOK_SECRET_ENV_KEYS.filter((key) => {
+    const val = env[key];
+    return typeof val === 'string' && val.trim().replace(/^["']|["']$/g, '').trim().length > 0;
+  });
+}
+
 export function getAppSumoWebhookSecrets(gateway?: AppSumoProviderGateway): string[] {
   const env = getEnvMap(gateway);
   const secrets = Array.from(
     new Set(
-      [
-        env.APPSUMO_WEBHOOK_SECRET,
-        env.APPSUMO_API_KEY,
-        env.APPSUMO_CLIENT_SECRET,
-        env.APPSUMO_PRIVATE_KEY,
-        env.APPSUMO_SIGNING_SECRET,
-        env.APPSUMO_WEBHOOK_PRIVATE_KEY,
-        env.APPSUMO_WEBHOOK_KEY,
-        env.private_key,
-      ]
+      APPSUMO_WEBHOOK_SECRET_ENV_KEYS.map((key) => env[key])
         .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
         .map((v) => v.trim().replace(/^["']|["']$/g, '').trim())
         .filter(Boolean)
@@ -288,34 +302,49 @@ export function verifyAppSumoWebhookFailClosed(params: {
   rawBody: string | Buffer;
   maxSkewMs?: number;
   gateway?: AppSumoProviderGateway;
-}): { valid: boolean; hmacMatches?: boolean; reason?: string } {
+}): {
+  valid: boolean;
+  hmacMatches?: boolean;
+  reason?: string;
+  configuredSecretVars?: string[];
+  skewMs?: number;
+} {
   const secrets = getAppSumoWebhookSecrets(params.gateway);
+  const configuredSecretVars = getConfiguredAppSumoWebhookSecretVarNames(params.gateway);
   const timestamp = params.timestamp;
   const headerSignature = params.signature;
 
   if (!timestamp || !headerSignature) {
-    return { valid: false, hmacMatches: false, reason: 'MISSING_SIGNATURE_HEADERS' };
+    return {
+      valid: false,
+      hmacMatches: false,
+      reason: 'MISSING_SIGNATURE_HEADERS',
+      configuredSecretVars,
+    };
   }
 
-  const rawString =
-    typeof params.rawBody === 'string' ? params.rawBody : params.rawBody.toString('utf-8');
+  const rawBuf = Buffer.isBuffer(params.rawBody)
+    ? params.rawBody
+    : Buffer.from(String(params.rawBody ?? ''), 'utf-8');
   const cleanSig = headerSignature.trim().replace(/^sha256=/i, '');
   const sigHexBuf = /^[0-9a-f]+$/i.test(cleanSig) ? Buffer.from(cleanSig.toLowerCase(), 'hex') : null;
   const sigB64Buf = Buffer.from(cleanSig, 'utf-8');
   const trimmedTsForHmac = String(timestamp).trim();
-  const messagesToCheck = Array.from(
-    new Set([
-      `${timestamp}${rawString}`,
-      `${timestamp}.${rawString}`,
-      `${trimmedTsForHmac}${rawString}`,
-      `${trimmedTsForHmac}.${rawString}`,
-    ])
-  );
+  const messagesToCheck: Buffer[] = [];
+  const seenMsgs = new Set<string>();
+  for (const prefix of Array.from(new Set([timestamp, `${timestamp}.`, trimmedTsForHmac, `${trimmedTsForHmac}.`]))) {
+    const combined = Buffer.concat([Buffer.from(prefix, 'utf-8'), rawBuf]);
+    const key = combined.toString('base64');
+    if (!seenMsgs.has(key)) {
+      seenMsgs.add(key);
+      messagesToCheck.push(combined);
+    }
+  }
   let matches = false;
 
   for (const secret of secrets) {
     for (const msg of messagesToCheck) {
-      const computedHex = crypto.createHmac('sha256', secret).update(msg, 'utf8').digest('hex');
+      const computedHex = crypto.createHmac('sha256', secret).update(msg).digest('hex');
       if (
         sigHexBuf &&
         sigHexBuf.length === Buffer.byteLength(computedHex, 'hex') &&
@@ -324,7 +353,7 @@ export function verifyAppSumoWebhookFailClosed(params: {
         matches = true;
         break;
       }
-      const computedB64 = crypto.createHmac('sha256', secret).update(msg, 'utf8').digest('base64');
+      const computedB64 = crypto.createHmac('sha256', secret).update(msg).digest('base64');
       const computedB64Buf = Buffer.from(computedB64, 'utf-8');
       if (
         sigB64Buf.length === computedB64Buf.length &&
@@ -338,16 +367,25 @@ export function verifyAppSumoWebhookFailClosed(params: {
   }
 
   if (!matches) {
-    return { valid: false, hmacMatches: false, reason: 'SIGNATURE_MISMATCH' };
+    return {
+      valid: false,
+      hmacMatches: false,
+      reason: 'SIGNATURE_MISMATCH',
+      configuredSecretVars,
+    };
   }
 
   const trimmedTs = String(timestamp).trim();
   const numericTs = Number(trimmedTs);
   const reqTimeMs =
     trimmedTs !== '' && !isNaN(numericTs)
-      ? numericTs < 1e11
-        ? numericTs * 1000
-        : numericTs
+      ? numericTs >= 1e17
+        ? numericTs / 1e6
+        : numericTs >= 1e14
+          ? numericTs / 1000
+          : numericTs < 1e11
+            ? numericTs * 1000
+            : numericTs
       : Date.parse(trimmedTs);
 
   const allowedSkewMs =
@@ -355,10 +393,17 @@ export function verifyAppSumoWebhookFailClosed(params: {
       ? params.maxSkewMs
       : 5 * 60 * 1000;
 
-  if (isNaN(reqTimeMs) || Math.abs(Date.now() - reqTimeMs) > allowedSkewMs) {
-    return { valid: false, hmacMatches: true, reason: 'TIMESTAMP_OUT_OF_BOUNDS_OR_REPLAY' };
+  const skewMs = isNaN(reqTimeMs) ? NaN : Date.now() - reqTimeMs;
+  if (isNaN(skewMs) || Math.abs(skewMs) > allowedSkewMs) {
+    return {
+      valid: false,
+      hmacMatches: true,
+      reason: 'TIMESTAMP_OUT_OF_BOUNDS_OR_REPLAY',
+      configuredSecretVars,
+      skewMs: isNaN(skewMs) ? undefined : Math.round(skewMs),
+    };
   }
-  return { valid: true, hmacMatches: true };
+  return { valid: true, hmacMatches: true, configuredSecretVars, skewMs: Math.round(skewMs) };
 }
 
 export function signStrictPendingToken(

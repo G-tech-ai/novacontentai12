@@ -75,7 +75,7 @@ export const EmailVerificationStep: React.FC<EmailVerificationStepProps> = ({
         setStatusMsg('Email ownership confirmed!');
         setTimeout(() => onVerified(), 350);
       } else {
-        setErrorMsg('Not verified yet. Please click the verification link in your email or enter your 6-digit code.');
+        setErrorMsg('Not verified yet. Please check your inbox—including your Spam or Junk folder—and click the verification link or enter your 6-digit code.');
       }
     } finally {
       setIsCheckingStatus(false);
@@ -90,7 +90,7 @@ export const EmailVerificationStep: React.FC<EmailVerificationStepProps> = ({
     try {
       const res = await sendVerificationEmail({ email });
       if (res.emailSent) {
-        setStatusMsg(`Verification email resent to ${email}.`);
+        setStatusMsg(`Verification email resent to ${email}. Please check your inbox as well as your Spam or Junk folder.`);
       } else {
         setStatusMsg(res.message);
       }
@@ -117,21 +117,33 @@ export const EmailVerificationStep: React.FC<EmailVerificationStepProps> = ({
             <span>Verify Account Ownership</span>
           </div>
           <h3 className="text-base font-extrabold text-[#17191D] mt-0.5">
-            Check your inbox
+            Verify your email — check inbox, Spam, or Junk
           </h3>
           <p className="text-xs text-[#52545A] leading-relaxed mt-1">
             {emailSent !== false ? (
               <>
-                We sent a verification email to{' '}
+                We sent a verification notification to{' '}
                 <span className="font-bold text-[#17191D] break-all">{email}</span>.
-                Click the verification link in that email or enter the 6-digit code below.
+                Click the verification link in that email or enter the 6-digit code below.{' '}
+                <strong className="font-semibold text-[#17191D]">
+                  If you don&apos;t see it in your inbox within a minute, please check your Spam or Junk folder.
+                </strong>
               </>
             ) : (
-              deliveryMessage || `Verification is pending for ${email}.`
+              deliveryMessage || `Verification is pending for ${email}. Please check your inbox, Spam, or Junk folder.`
             )}
           </p>
         </div>
       </div>
+
+      {emailSent !== false && (
+        <div className="p-3 rounded-xl bg-[#F8F7F4] border border-[#E8E4DC] text-[11px] text-[#52545A] flex items-start gap-2">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#FF9B35]" />
+          <span>
+            <strong className="font-semibold text-[#17191D]">Tip:</strong> Verification emails can sometimes be filtered into <strong className="font-semibold text-[#17191D]">Spam</strong> or <strong className="font-semibold text-[#17191D]">Junk</strong>. If found there, mark it as &quot;Not spam&quot; so you can click the link directly.
+          </span>
+        </div>
+      )}
 
       {emailSent === false && (
         <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">

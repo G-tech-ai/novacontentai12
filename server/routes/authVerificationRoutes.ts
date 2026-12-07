@@ -288,6 +288,22 @@ export function createAuthVerificationRouter(deps: CreateAuthVerificationRouterD
         );
         if (idToolRes.ok) {
           deliveredVia.push('firebase_auth');
+        } else {
+          // Fallback without continueUrl in case custom origin is not yet in Firebase Authorized Domains
+          const fallbackRes = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${configApiKey}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                requestType: 'VERIFY_EMAIL',
+                idToken
+              })
+            }
+          );
+          if (fallbackRes.ok) {
+            deliveredVia.push('firebase_auth');
+          }
         }
       } catch {}
     }
@@ -361,7 +377,7 @@ export function createAuthVerificationRouter(deps: CreateAuthVerificationRouterD
 
     const emailSent = deliveredVia.length > 0;
     const message = emailSent
-      ? `Verification email sent to ${cleanEmail}. Check your inbox (and spam folder) to confirm account ownership.`
+      ? `Verification email sent to ${cleanEmail}. Please check your inbox—and also check your Spam or Junk folder—to verify your account.`
       : `Verification code generated for ${cleanEmail}, but no email sender is active yet (enable Email/Password in Firebase Auth or set RESEND_API_KEY / SMTP_* on the server).`;
 
     return res.json({

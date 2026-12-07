@@ -31,9 +31,12 @@ export const UserProfile: React.FC<{ isDark?: boolean }> = ({ isDark = false }) 
     try {
       const res = await sendVerificationEmail({ email: user.email });
       if (res.emailSent) {
-        toast.success(`Verification email sent to ${user.email}`);
+        toast.success(
+          `Verification email sent to ${user.email}. Please check your inbox—and also check your Spam or Junk folder.`,
+          { autoClose: 8000 }
+        );
       } else {
-        toast.info(res.message);
+        toast.info(res.message, { autoClose: 8000 });
       }
     } finally {
       setIsSending(false);
@@ -47,7 +50,7 @@ export const UserProfile: React.FC<{ isDark?: boolean }> = ({ isDark = false }) 
       if (verified) {
         toast.success('Email ownership confirmed!');
       } else {
-        toast.info('Email is not verified yet. Please click the verification link sent to your inbox.');
+        toast.info('Email is not verified yet. Please check your inbox, Spam, or Junk folder for the verification link.');
       }
     } finally {
       setIsChecking(false);

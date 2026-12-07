@@ -15,6 +15,8 @@ export const AuthModal: React.FC = () => {
     sendPasswordReset,
     redeemCode,
     loading, 
+    authError,
+    clearAuthError,
     authModalInitialTab,
     rememberMe,
     setRememberMe,
@@ -41,11 +43,12 @@ export const AuthModal: React.FC = () => {
       setActiveTab(authModalInitialTab || 'signin');
       setErrorNotice(null);
       setSuccessNotice(null);
+      clearAuthError();
       if (rememberedEmail) {
         setEmail(rememberedEmail);
       }
     }
-  }, [isAuthModalOpen, authModalInitialTab, rememberedEmail]);
+  }, [isAuthModalOpen, authModalInitialTab, rememberedEmail, clearAuthError]);
 
   if (!isAuthModalOpen) return null;
 
@@ -82,6 +85,7 @@ export const AuthModal: React.FC = () => {
   const handleGoogleSignIn = async () => {
     setIsSubmitting(true);
     setErrorNotice(null);
+    clearAuthError();
     try {
       const ok = await loginWithGoogle(email.includes('@') ? email : undefined);
       if (ok) {
@@ -101,6 +105,7 @@ export const AuthModal: React.FC = () => {
     e.preventDefault();
     setErrorNotice(null);
     setSuccessNotice(null);
+    clearAuthError();
 
     if (!email || !email.includes('@')) {
       setErrorNotice('Please enter a valid email address.');
@@ -206,7 +211,7 @@ export const AuthModal: React.FC = () => {
           <div className="flex p-1 bg-[#F8F7F4] border border-[#E8E4DC] rounded-full mb-4 text-xs font-semibold">
             <button
               type="button"
-              onClick={() => { setActiveTab('signin'); setErrorNotice(null); }}
+              onClick={() => { setActiveTab('signin'); setErrorNotice(null); clearAuthError(); }}
               className={`flex-1 py-1.5 rounded-full transition-all cursor-pointer ${
                 activeTab === 'signin'
                   ? 'bg-[#17191D] text-white shadow-xs'
@@ -217,7 +222,7 @@ export const AuthModal: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => { setActiveTab('signup'); setErrorNotice(null); }}
+              onClick={() => { setActiveTab('signup'); setErrorNotice(null); clearAuthError(); }}
               className={`flex-1 py-1.5 rounded-full transition-all cursor-pointer ${
                 activeTab === 'signup'
                   ? 'bg-[#17191D] text-white shadow-xs'
@@ -259,9 +264,9 @@ export const AuthModal: React.FC = () => {
         </div>
 
         {/* Notifications */}
-        {errorNotice && (
+        {(errorNotice || authError) && (
           <div className="mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-600 font-medium">
-            {errorNotice}
+            {errorNotice || authError}
           </div>
         )}
         {successNotice && (
@@ -445,7 +450,7 @@ export const AuthModal: React.FC = () => {
                 Don't have an account?{' '}
                 <button
                   type="button"
-                  onClick={() => { setActiveTab('signup'); setErrorNotice(null); }}
+                  onClick={() => { setActiveTab('signup'); setErrorNotice(null); clearAuthError(); }}
                   className="font-semibold text-[#17191D] hover:text-[#FF9B35] cursor-pointer"
                 >
                   Create one now
@@ -456,7 +461,7 @@ export const AuthModal: React.FC = () => {
                 Already have an account?{' '}
                 <button
                   type="button"
-                  onClick={() => { setActiveTab('signin'); setErrorNotice(null); }}
+                  onClick={() => { setActiveTab('signin'); setErrorNotice(null); clearAuthError(); }}
                   className="font-semibold text-[#17191D] hover:text-[#FF9B35] cursor-pointer"
                 >
                   Sign in

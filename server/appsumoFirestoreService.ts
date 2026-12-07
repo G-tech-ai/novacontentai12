@@ -636,7 +636,7 @@ export async function processAppSumoWebhookEventAtomically(
       const oldAllowance = APPSUMO_TIER_ALLOWANCES[oldTier] || 5000;
       const newAllowance = APPSUMO_TIER_ALLOWANCES[newTierCfg.tier] || newTierCfg.credits;
 
-      if (prevLicense && prevLicRef) {
+      if (prevLicense && prevLicRef && prevKey !== cleanKey) {
         tx.set(
           prevLicRef,
           { status: 'migrated', replacedBy: cleanKey, updatedAt: nowIso },
@@ -665,7 +665,7 @@ export async function processAppSumoWebhookEventAtomically(
           tier: newTierCfg.tier,
           planName: newTierCfg.planName,
           userId: boundUid || null,
-          previousLicenseKey: prevKey || null,
+          previousLicenseKey: prevKey && prevKey !== cleanKey ? prevKey : null,
           creditsUsedAtLink,
           monthlyAllowance: newAllowance,
           creditResetType: 'monthly_recurring',

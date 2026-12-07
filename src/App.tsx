@@ -525,7 +525,7 @@ const MainAppContent: React.FC = () => {
             <div className="flex items-center gap-2 min-w-0">
               <Mail className="w-4 h-4 shrink-0 text-[#FF9B35]" />
               <span className="truncate">
-                Verify ownership of <strong className="font-bold">{user.email}</strong> — check your inbox for the verification link or code.
+                Verify ownership of <strong className="font-bold">{user.email}</strong> — check your inbox (and Spam or Junk folder) for the verification link or code.
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">

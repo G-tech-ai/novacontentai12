@@ -5,10 +5,12 @@ import {
   auth, 
   db, 
   googleProvider,
-  signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword, 
+  GoogleAuthProvider,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   signInWithPopup,
-  signInWithCustomToken,
+  signInWithRedirect,
+  getRedirectResult,
   signOut, 
   sendPasswordResetEmail, 
   sendEmailVerification,
@@ -52,6 +54,8 @@ interface AuthContextType {
   user: AuthUser | null;
   firebaseUser: FirebaseUser | null;
   loading: boolean;
+  authError: string | null;
+  clearAuthError: () => void;
   emailVerified: boolean;
   pendingVerificationEmail: string | null;
   verificationDeliveryInfo: VerificationDeliveryInfo | null;
@@ -265,6 +269,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const [loading, setLoading] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
   const [verificationDeliveryInfo, setVerificationDeliveryInfo] = useState<VerificationDeliveryInfo | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
@@ -276,6 +281,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const setRememberMe = (remember: boolean) => {
     setRememberMeState(remember);
     safeStorage.setItem(LOCAL_STORAGE_REMEMBER_FLAG_KEY, remember ? 'true' : 'false');
+    setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence).catch(() => {});
     if (!remember) {
       safeStorage.removeItem(LOCAL_STORAGE_REMEMBER_EMAIL_KEY);
     } else if (user?.email) {
@@ -283,6 +289,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setRememberedEmail(user.email);
     }
   };
+
+  // Sync Firebase Auth persistence without breaking synchronous user-gesture popups
+  useEffect(() => {
+    setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence).catch(() => {});
+  }, [rememberMe]);
+
+  // Handle Google OAuth redirect fallback completion (standalone browser / mobile)
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const redirectRes = await getRedirectResult(auth);
+        if (!mounted || !redirectRes?.user) return;
+        const fbU = redirectRes.user;
+        const displayName = fbU.displayName || (fbU.email ? fbU.email.split('@')[0] : 'User');
+        setUser({
+          uid: fbU.uid,
+          email: fbU.email || '',
+          displayName,
+          photoURL: fbU.photoURL || '',
+          provider: 'google.com',
+          emailVerified: true
+        });
+        setPendingVerificationEmail(null);
+        setVerificationDeliveryInfo(null);
+        setAuthError(null);
+        setIsAuthModalOpen(false);
+        toast.success(`Welcome back, ${displayName}! Signed in with Google.`);
+      } catch (err: any) {
+        if (!mounted) return;
+        const code = err?.code || '';
+        if (code && code !== 'auth/no-current-user') {
+          const msg = code === 'auth/unauthorized-domain'
+            ? `Domain "${window.location.hostname}" is not authorized for Google Sign-In. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
+            : (err?.message || 'Google sign-in redirect could not be completed.');
+          setAuthError(msg);
+          toast.error(msg, { autoClose: 8000 });
+        }
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Sync user changes to safeStorage
   useEffect(() => {
@@ -534,67 +584,70 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Sign In with Google
   const loginWithGoogle = async (emailOverride?: string): Promise<boolean> => {
     setLoading(true);
-    const targetEmail = (emailOverride && emailOverride.includes('@')) 
-      ? emailOverride.trim() 
+    setAuthError(null);
+    const targetEmail = (emailOverride && emailOverride.includes('@'))
+      ? emailOverride.trim()
       : (user?.email || '');
-    const fallbackName = targetEmail
-      ? targetEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-      : 'User';
 
     try {
-      try {
-        await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
-      } catch (pErr) {
-        console.info('[AUTH] Persistence setting note:', pErr);
-      }
-
+      // IMPORTANT: Call signInWithPopup immediately inside the click handler (no preceding await)
+      // so Safari/Chrome keep the synchronous user gesture token and do not block the popup.
       let fbAuthedUser: FirebaseUser | null = null;
-      let popupErrMsg = '';
+      let popupErrCode = '';
+      let popupErrMessage = '';
       try {
         const result = await signInWithPopup(auth, googleProvider);
         if (result?.user) {
           fbAuthedUser = result.user;
         }
       } catch (popupErr: any) {
-        popupErrMsg = popupErr?.code || popupErr?.message || '';
-        console.info('[AUTH] Google popup notice:', popupErrMsg);
-      }
+        popupErrCode = popupErr?.code || '';
+        popupErrMessage = popupErr?.message || '';
+        console.warn('[AUTH] Google popup notice:', popupErrCode || popupErrMessage);
 
-      // If popup was blocked and we have an explicit email override + server mints a Firebase Custom Token, upgrade to a real Firebase session
-      if (!fbAuthedUser && targetEmail && targetEmail.includes('@')) {
-        try {
-          const response = await fetch('/api/auth/google-sign-in', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Accept: 'application/json'
-            },
-            body: JSON.stringify({
-              email: targetEmail,
-              name: fallbackName,
-              picture: ''
-            })
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            if (data.success && data.customToken) {
-              const cred = await signInWithCustomToken(auth, data.customToken);
-              fbAuthedUser = cred.user;
-            }
+        // Fallback to redirect flow outside iframes when popups are blocked or unsupported
+        const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+        if (
+          !isInIframe &&
+          (popupErrCode === 'auth/popup-blocked' || popupErrCode === 'auth/operation-not-supported-in-this-environment')
+        ) {
+          try {
+            toast.info('Redirecting to Google Sign-In...', { autoClose: 3000 });
+            await signInWithRedirect(auth, googleProvider);
+            return false;
+          } catch (redirectErr: any) {
+            popupErrCode = redirectErr?.code || popupErrCode;
+            popupErrMessage = redirectErr?.message || popupErrMessage;
           }
-        } catch (customErr) {
-          console.warn('[AUTH] Google custom token sign-in notice:', customErr);
         }
       }
 
       if (!fbAuthedUser) {
-        const errMsg = popupErrMsg === 'auth/popup-blocked'
-          ? 'Google sign-in popup was blocked. Please allow popups or sign in with email & password.'
-          : 'Google sign-in could not be completed. Please allow popups or sign in with email & password.';
-        toast.error(errMsg);
+        const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+        let friendlyMsg = 'Google sign-in could not be completed. Please try again.';
+        if (popupErrCode === 'auth/popup-blocked') {
+          friendlyMsg = 'Google sign-in popup was blocked by your browser. Please allow popups for this site and click "Continue with Google" again.';
+        } else if (popupErrCode === 'auth/popup-closed-by-user' || popupErrCode === 'auth/cancelled-popup-request') {
+          friendlyMsg = 'Google sign-in popup was closed before completing.';
+        } else if (popupErrCode === 'auth/unauthorized-domain') {
+          friendlyMsg = `Google Sign-In is not enabled for "${hostname}" yet. Add "${hostname}" in Firebase Console → Authentication → Settings → Authorized domains.`;
+        } else if (popupErrCode === 'auth/operation-not-allowed') {
+          friendlyMsg = 'Google Sign-In provider is not enabled yet. Enable Google under Firebase Console → Authentication → Sign-in method.';
+        } else if (popupErrCode === 'auth/account-exists-with-different-credential') {
+          friendlyMsg = 'An account already exists with this email using password sign-in. Sign in with your email and password instead.';
+        } else if (popupErrCode === 'auth/network-request-failed') {
+          friendlyMsg = 'Network error while connecting to Google Sign-In. Please check your connection and try again.';
+        } else if (popupErrMessage) {
+          friendlyMsg = popupErrMessage;
+        }
+        setAuthError(friendlyMsg);
+        toast.error(friendlyMsg, { autoClose: 8000 });
         return false;
       }
+
+      const fallbackName = fbAuthedUser.email
+        ? fbAuthedUser.email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+        : (targetEmail ? targetEmail.split('@')[0] : 'User');
 
       const authedUser: AuthUser = {
         uid: fbAuthedUser.uid,
@@ -606,6 +659,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       setUser(authedUser);
+      setAuthError(null);
       setPendingVerificationEmail(null);
       setVerificationDeliveryInfo(null);
       if (rememberMe && authedUser.email) {
@@ -613,11 +667,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setRememberedEmail(authedUser.email);
       }
 
-      // Safe non-privileged Firestore profile sync
+      // Safe non-privileged Firestore profile sync (avoid createdAt on existing docs to satisfy rules)
       try {
         const userDocRef = doc(db, 'users', authedUser.uid);
         const existingSnap = await getDoc(userDocRef);
-        await setDoc(userDocRef, {
+        const baseFields = {
           uid: authedUser.uid,
           email: authedUser.email,
           displayName: authedUser.displayName,
@@ -625,19 +679,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           emailVerified: true,
           verificationStatus: 'verified',
           provider: 'google.com',
-          ...(!existingSnap.exists() ? { createdAt: serverTimestamp() } : {}),
           lastLoginAt: serverTimestamp(),
           updatedAt: serverTimestamp()
-        }, { merge: true });
+        };
+        if (!existingSnap.exists()) {
+          await setDoc(userDocRef, { ...baseFields, createdAt: serverTimestamp() }, { merge: true }).catch(async () => {
+            await setDoc(userDocRef, baseFields, { merge: true }).catch(() => {});
+          });
+        } else {
+          await setDoc(userDocRef, baseFields, { merge: true });
+        }
       } catch {}
 
       await refreshUserProfile();
       setIsAuthModalOpen(false);
-      toast.success(`Welcome back, ${authedUser.displayName}! Signed in with Google.`);
+      toast.success(`Welcome, ${authedUser.displayName}! Signed in with Google.`);
       return true;
     } catch (err: any) {
       console.warn('[AUTH] Google sign in notice:', err);
-      toast.error(err.message || 'Failed to sign in with Google');
+      const msg = err?.message || 'Failed to sign in with Google';
+      setAuthError(msg);
+      toast.error(msg, { autoClose: 8000 });
       return false;
     } finally {
       setLoading(false);
@@ -676,7 +738,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
         firebaseEmailSent = true;
       } catch (fbErr: any) {
-        console.warn('[AUTH] Firebase sendEmailVerification notice:', fbErr?.code || fbErr?.message);
+        console.warn('[AUTH] Firebase sendEmailVerification with continueUrl notice:', fbErr?.code || fbErr?.message);
+        // Fallback without custom continueUrl if domain is not yet allowlisted in Firebase
+        try {
+          await sendEmailVerification(activeFbUser);
+          firebaseEmailSent = true;
+        } catch (fallbackErr: any) {
+          console.warn('[AUTH] Firebase sendEmailVerification fallback notice:', fallbackErr?.code || fallbackErr?.message);
+        }
       }
 
       try {
@@ -712,9 +781,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ? serverData.deliveredVia
       : (firebaseEmailSent ? ['firebase_auth'] : []);
     const emailSent = Boolean(serverData?.emailSent || firebaseEmailSent);
-    const message = serverData?.message || (emailSent
-      ? `Verification email sent to ${cleanEmail}. Check your inbox to verify account ownership.`
-      : `Verification pending for ${cleanEmail}. Configure Firebase Email/Password auth or SMTP/Resend on the server to deliver verification emails.`);
+    const message = emailSent
+      ? `Verification email sent to ${cleanEmail}. Please check your inbox—and also check your Spam or Junk folder.`
+      : (serverData?.message || `Verification pending for ${cleanEmail}. Please check your inbox, Spam, or Junk folder, or ensure Email/Password auth is enabled in Firebase Console.`);
 
     setVerificationDeliveryInfo({
       sent: emailSent,
@@ -970,9 +1039,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             uid: authedUser.uid
           });
           if (sendRes.emailSent) {
-            toast.info(`Verification email sent to ${cleanEmail}. Please verify ownership of your account.`);
+            toast.info(
+              `Verification email sent to ${cleanEmail}. Please check your inbox—and also check your Spam or Junk folder.`,
+              { autoClose: 8000 }
+            );
           } else {
-            toast.info(`Signed in as ${cleanEmail}. Email ownership verification is pending.`);
+            toast.info(
+              `Signed in as ${cleanEmail}. Email verification is pending—please check your inbox, Spam, or Junk folder.`,
+              { autoClose: 8000 }
+            );
           }
         } else {
           setPendingVerificationEmail(null);
@@ -995,6 +1070,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Sign Up / Register with Email, Password & Name
   const signup = async (email: string, pass: string, name?: string, remember = true): Promise<boolean> => {
     setLoading(true);
+    setAuthError(null);
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = (name || cleanEmail.split('@')[0]).trim();
     try {
@@ -1042,38 +1118,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setRememberedEmail(cleanEmail);
         }
 
+        // Send verification email immediately upon signup while syncing profile
+        const verificationPromise = !authedUser.emailVerified
+          ? (() => {
+              setPendingVerificationEmail(cleanEmail);
+              return dispatchVerificationEmail({
+                fbUser: activeFbUser,
+                email: cleanEmail,
+                name: cleanName,
+                uid: authedUser.uid
+              });
+            })()
+          : Promise.resolve(null);
+
         // Write ONLY non-privileged profile fields; server provisions starter 300 credits & plan
         try {
           const userDocRef = doc(db, 'users', authedUser.uid);
-          await setDoc(userDocRef, {
+          const existingSnap = await getDoc(userDocRef);
+          const baseFields = {
             uid: authedUser.uid,
             email: cleanEmail,
             displayName: cleanName,
             emailVerified: Boolean(authedUser.emailVerified),
             verificationStatus: authedUser.emailVerified ? 'verified' : 'pending',
             provider: 'password',
-            createdAt: serverTimestamp(),
             lastLoginAt: serverTimestamp(),
             updatedAt: serverTimestamp()
-          }, { merge: true });
+          };
+          if (!existingSnap.exists()) {
+            await setDoc(userDocRef, { ...baseFields, createdAt: serverTimestamp() }, { merge: true }).catch(async () => {
+              await setDoc(userDocRef, baseFields, { merge: true }).catch(() => {});
+            });
+          } else {
+            await setDoc(userDocRef, baseFields, { merge: true });
+          }
         } catch (fsErr) {
           console.warn('[AUTH] Firestore user profile provision note:', fsErr);
         }
 
-        await refreshUserProfile();
+        const [sendRes] = await Promise.all([
+          verificationPromise,
+          refreshUserProfile()
+        ]);
 
-        if (!authedUser.emailVerified) {
-          setPendingVerificationEmail(cleanEmail);
-          const sendRes = await dispatchVerificationEmail({
-            fbUser: activeFbUser,
-            email: cleanEmail,
-            name: cleanName,
-            uid: authedUser.uid
-          });
+        if (!authedUser.emailVerified && sendRes) {
           if (sendRes.emailSent) {
-            toast.success(`Account created! Verification email sent to ${cleanEmail}.`);
+            toast.success(
+              `Account created! A verification email has been sent to ${cleanEmail}. Please check your inbox—and also check your Spam or Junk folder.`,
+              { autoClose: 9000 }
+            );
           } else {
-            toast.info(`Account created for ${cleanEmail}. Please verify email ownership.`);
+            toast.info(
+              `Account created for ${cleanEmail}! Please verify your email—check your inbox, Spam, or Junk folder for your verification link or code.`,
+              { autoClose: 9000 }
+            );
           }
         } else {
           setPendingVerificationEmail(null);
@@ -1360,6 +1458,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         firebaseUser,
         loading,
+        authError,
+        clearAuthError: () => setAuthError(null),
         emailVerified,
         pendingVerificationEmail,
         verificationDeliveryInfo,

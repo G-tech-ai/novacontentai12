@@ -9440,6 +9440,21 @@ function createAuthVerificationRouter(deps) {
         );
         if (idToolRes.ok) {
           deliveredVia.push("firebase_auth");
+        } else {
+          const fallbackRes = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${configApiKey}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                requestType: "VERIFY_EMAIL",
+                idToken
+              })
+            }
+          );
+          if (fallbackRes.ok) {
+            deliveredVia.push("firebase_auth");
+          }
         }
       } catch {
       }
@@ -9512,7 +9527,7 @@ This code and link expire in 30 minutes.`,
       }
     }
     const emailSent = deliveredVia.length > 0;
-    const message = emailSent ? `Verification email sent to ${cleanEmail}. Check your inbox (and spam folder) to confirm account ownership.` : `Verification code generated for ${cleanEmail}, but no email sender is active yet (enable Email/Password in Firebase Auth or set RESEND_API_KEY / SMTP_* on the server).`;
+    const message = emailSent ? `Verification email sent to ${cleanEmail}. Please check your inbox\u2014and also check your Spam or Junk folder\u2014to verify your account.` : `Verification code generated for ${cleanEmail}, but no email sender is active yet (enable Email/Password in Firebase Auth or set RESEND_API_KEY / SMTP_* on the server).`;
     return res.json({
       success: true,
       email: cleanEmail,
@@ -14885,22 +14900,23 @@ app.get("/api/plans", (req, res) => {
 var passwordResetTokensMemory = /* @__PURE__ */ new Map();
 app.post("/api/auth/google-sign-in", async (req, res) => {
   await ensureFirebaseInit();
-  const { idToken, accessToken, credential, email: providedEmail, name: providedName, picture: providedPicture, additionalData = {} } = req.body;
-  let email = providedEmail;
-  let name = providedName;
-  let picture = providedPicture;
+  const { idToken, accessToken, credential, additionalData = {} } = req.body || {};
+  let email = "";
+  let name = "";
+  let picture = "";
   let googleSub = "";
   try {
     const tokenToVerify = idToken || credential;
-    if (tokenToVerify) {
+    if (tokenToVerify && typeof tokenToVerify === "string") {
       try {
         const tokenRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokenToVerify)}`);
         if (tokenRes.ok) {
           const payload = await tokenRes.json();
-          if (payload.email) {
+          const emailVerified = payload.email_verified === true || payload.email_verified === "true";
+          if (payload.email && emailVerified) {
             email = payload.email;
-            name = name || payload.name || payload.given_name;
-            picture = picture || payload.picture;
+            name = payload.name || payload.given_name || "";
+            picture = payload.picture || "";
             googleSub = payload.sub || "";
           }
         }
@@ -14908,15 +14924,15 @@ app.post("/api/auth/google-sign-in", async (req, res) => {
         console.warn("[AUTH] Google tokeninfo verify warning:", tokenErr);
       }
     }
-    if (!email && accessToken) {
+    if (!email && accessToken && typeof accessToken === "string") {
       try {
         const userinfoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: `Bearer ${accessToken}` } });
         if (userinfoRes.ok) {
           const info = await userinfoRes.json();
-          if (info.email) {
+          if (info.email && info.email_verified !== false) {
             email = info.email;
-            name = name || info.name || info.given_name;
-            picture = picture || info.picture;
+            name = info.name || info.given_name || "";
+            picture = info.picture || "";
             googleSub = info.sub || "";
           }
         }
@@ -14925,7 +14941,7 @@ app.post("/api/auth/google-sign-in", async (req, res) => {
       }
     }
     if (!email || !email.includes("@")) {
-      return res.status(400).json({ error: "Invalid Google credentials or missing email address." });
+      return res.status(401).json({ error: "Invalid or unverified Google credentials. Please sign in again with Google." });
     }
     const cleanEmail = email.trim().toLowerCase();
     const displayName = name || cleanEmail.split("@")[0];
@@ -14951,17 +14967,18 @@ app.post("/api/auth/google-sign-in", async (req, res) => {
       }
     }
     const resolvedUid = userRecord?.uid || `usr_${cleanEmail.replace(/[^a-z0-9]/g, "_")}`;
-    const initialCredits = additionalData.credits || 300;
+    const initialCredits = 300;
     const localData = getLocalUserData(resolvedUid);
-    saveLocalUserData(resolvedUid, localData.credits || initialCredits, void 0, additionalData.plan || "Starter Free");
+    saveLocalUserData(resolvedUid, localData.credits ?? initialCredits, void 0, localData.plan || "Starter Free (300 Credits)");
+    const safeExtra = additionalData && typeof additionalData === "object" ? Object.fromEntries(Object.entries(additionalData).filter(([k]) => !["uid", "email", "credits", "credits_total", "credits_used", "plan", "role", "isPro", "createdAt", "appsumoTier", "monthlyCreditAllowance"].includes(k))) : {};
     if (db && isFirestoreAvailable) {
       try {
         const userRef = db.collection("users").doc(resolvedUid);
         const docSnap = await userRef.get();
         if (!docSnap.exists) {
-          await userRef.set({ uid: resolvedUid, email: cleanEmail, displayName, photoURL: picture || "", credits: initialCredits, credits_total: initialCredits, credits_used: 0, plan: additionalData.plan || "Starter Free", role: "owner", createdAt: admin6.firestore.FieldValue.serverTimestamp(), lastLoginAt: admin6.firestore.FieldValue.serverTimestamp(), ...additionalData }, { merge: true });
+          await userRef.set({ uid: resolvedUid, email: cleanEmail, displayName, photoURL: picture || "", emailVerified: true, verificationStatus: "verified", provider: "google.com", googleSub, credits: initialCredits, credits_total: initialCredits, credits_used: 0, plan: "Starter Free (300 Credits)", role: "owner", createdAt: admin6.firestore.FieldValue.serverTimestamp(), lastLoginAt: admin6.firestore.FieldValue.serverTimestamp(), ...safeExtra }, { merge: true });
         } else {
-          await userRef.update({ lastLoginAt: admin6.firestore.FieldValue.serverTimestamp(), displayName, ...picture ? { photoURL: picture } : {} });
+          await userRef.update({ lastLoginAt: admin6.firestore.FieldValue.serverTimestamp(), emailVerified: true, verificationStatus: "verified", displayName, ...picture ? { photoURL: picture } : {} });
         }
       } catch (fsErr) {
         handleFirestoreError("Google Sign-In profile provision", fsErr);
@@ -22425,8 +22442,8 @@ CRITICAL RULES:
   "heroSubheadline": "string",
   "primaryCTAText": "string"
 }`;
-        const response = await ai.models.generateContent({ model: "gemini-4-hydrogen", contents: { parts: [{ text: prompt }] }, config: { temperature: 0.2, responseMimeType: "application/json" } });
-        const jsonText = response.candidates?.[0]?.content?.parts?.[0]?.text;
+        const response = await ai.models.generateContent({ model: "gemini-4-hydrogen", contents: { parts: [{ text: prompt }] }, config: { responseMimeType: "application/json" } });
+        const jsonText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text;
         if (jsonText) {
           const parsed = JSON.parse(jsonText.replace(/```json|```/g, "").trim());
           const homePage = website.pages[0];
@@ -22542,8 +22559,8 @@ RETURN PURE JSON ONLY (NO MARKDOWN WRAPPERS) MATCHING THIS SCHEMA:
     "string"
   ]
 }`;
-        const response = await ai.models.generateContent({ model: "gemini-4-hydrogen", contents: { parts: [{ text: geminiSystemPrompt }] }, config: { temperature: 0.3, responseMimeType: "application/json" } });
-        const rawText = response.candidates?.[0]?.content?.parts?.[0]?.text;
+        const response = await ai.models.generateContent({ model: "gemini-4-hydrogen", contents: { parts: [{ text: geminiSystemPrompt }] }, config: { responseMimeType: "application/json" } });
+        const rawText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text;
         if (rawText) {
           const cleanJson = rawText.replace(/```json|```/g, "").trim();
           const parsed = JSON.parse(cleanJson);

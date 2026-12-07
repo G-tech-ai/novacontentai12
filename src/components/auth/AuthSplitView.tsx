@@ -25,6 +25,8 @@ export const AuthSplitView: React.FC<AuthSplitViewProps> = ({
     sendPasswordReset, 
     redeemCode, 
     loading,
+    authError,
+    clearAuthError,
     rememberMe,
     setRememberMe,
     rememberedEmail,
@@ -118,6 +120,7 @@ export const AuthSplitView: React.FC<AuthSplitViewProps> = ({
     e.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
+    clearAuthError();
 
     if (!email || !email.includes('@')) {
       setErrorMessage('Please enter a valid email address.');
@@ -168,6 +171,7 @@ export const AuthSplitView: React.FC<AuthSplitViewProps> = ({
 
   const handleGoogleSSO = async () => {
     setErrorMessage(null);
+    clearAuthError();
     setIsSubmitting(true);
     try {
       const success = await loginWithGoogle(email.includes('@') ? email : undefined);
@@ -268,7 +272,7 @@ export const AuthSplitView: React.FC<AuthSplitViewProps> = ({
               <div className="flex p-1 bg-[#F8F7F4] border border-[#E8E4DC] rounded-full mb-6 text-xs font-semibold">
                 <button
                   type="button"
-                  onClick={() => { setMode('signin'); setErrorMessage(null); setSuccessMessage(null); }}
+                  onClick={() => { setMode('signin'); setErrorMessage(null); setSuccessMessage(null); clearAuthError(); }}
                   className={`flex-1 py-2 rounded-full transition-all cursor-pointer ${
                     mode === 'signin'
                       ? 'bg-[#17191D] text-white shadow-xs font-semibold'
@@ -279,7 +283,7 @@ export const AuthSplitView: React.FC<AuthSplitViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setMode('signup'); setErrorMessage(null); setSuccessMessage(null); }}
+                  onClick={() => { setMode('signup'); setErrorMessage(null); setSuccessMessage(null); clearAuthError(); }}
                   className={`flex-1 py-2 rounded-full transition-all cursor-pointer ${
                     mode === 'signup'
                       ? 'bg-[#17191D] text-white shadow-xs font-semibold'
@@ -292,9 +296,9 @@ export const AuthSplitView: React.FC<AuthSplitViewProps> = ({
             )}
 
             {/* Error / Success Banners */}
-            {errorMessage && (
+            {(errorMessage || authError) && (
               <div className="mb-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
-                {errorMessage}
+                {errorMessage || authError}
               </div>
             )}
             {successMessage && (

@@ -3,6 +3,9 @@ import {
   getAuth, 
   GoogleAuthProvider, 
   signInWithPopup, 
+  signInWithRedirect,
+  getRedirectResult,
+  signInWithCredential,
   signInWithCustomToken,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -108,6 +111,8 @@ export function handleFirestoreError(
 }
 
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // Test connection on boot as mandated by Firebase skill
@@ -124,7 +129,11 @@ testFirestoreConnection().catch(() => {});
 
 export type { FirebaseUser };
 export {
+  GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signInWithCredential,
   signInWithCustomToken,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
