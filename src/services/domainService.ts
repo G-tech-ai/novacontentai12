@@ -438,7 +438,10 @@ export function compilePageArchitectPages(params: {
       pageSectionsMap[step.id] && pageSectionsMap[step.id].length > 0
         ? pageSectionsMap[step.id]
         : fallbackSectionsResolver(step);
-    const html = generatePageHtml(step, sections, brandTitle, funnelPages);
+    const html =
+      step.renderEngine === 'prompt_studio' && step.customHtml?.trim()
+        ? step.customHtml
+        : generatePageHtml(step, sections, brandTitle, funnelPages);
     const path =
       index === 0 || step.slug === '/'
         ? '/'

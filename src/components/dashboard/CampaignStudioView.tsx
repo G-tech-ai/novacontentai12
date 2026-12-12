@@ -50,11 +50,15 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBrandContext } from '../../contexts/BrandContext';
 import { auth } from '../../firebase';
 import {
+  AdPlatformId,
+  AdStudioObjectiveId,
   Campaign,
   CampaignBrief,
+  CampaignCalendarEntry,
   CampaignCopySuite,
   CampaignObjective,
   CampaignStrategy,
+  CampaignTemplateDefinition,
   ProductionCreative,
   VisualCreativeBrief
 } from '../../types/campaign';
@@ -75,6 +79,17 @@ import {
   slugifySubdomainHost,
   syncStage6CreativesToAdStudio
 } from '../../services/campaignService';
+import {
+  buildInitialStudioDataFromBrand,
+  createNewStudioCampaign,
+  deleteCampaignCalendarEntry,
+  fetchCampaignCalendarEntries,
+  fetchUserCampaignTemplates,
+  saveCampaignCalendarEntry,
+  saveFullStudioCampaign,
+  saveUserCampaignTemplate
+} from '../../services/campaignStudioService';
+import { AD_PLATFORMS, AD_STUDIO_OBJECTIVES } from '../../data/campaignStudioTemplates';
 import {
   AD_FORMAT_SPECS,
   AD_STYLE_TEMPLATES,
@@ -97,6 +112,10 @@ import { AdCanvasCard } from './ad-creatives/AdCanvasCard';
 import { DomainDeploymentModal } from './DomainDeploymentModal';
 import { LeadGenFunnelWorkspace } from './LeadGenFunnelWorkspace';
 import { PageArchitectProjectState, ViewportMode } from '../../types/pageArchitect';
+import { CampaignDashboardHub } from './campaign-studio/CampaignDashboardHub';
+import { CampaignWizardWorkspace } from './campaign-studio/CampaignWizardWorkspace';
+import { CampaignTemplatesView } from './campaign-studio/CampaignTemplatesView';
+import { CampaignCalendarView } from './campaign-studio/CampaignCalendarView';
 
 interface CampaignStudioViewProps {
   isDark?: boolean;
@@ -171,12 +190,19 @@ export const CampaignStudioView: React.FC<CampaignStudioViewProps> = ({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [lastSavedLabel, setLastSavedLabel] = useState<string>('');
 
+  // Campaign Studio Top-Level Navigation Mode
+  const [studioViewMode, setStudioViewMode] = useState<'hub' | 'wizard' | 'templates' | 'calendar' | 'funnel'>('hub');
+  const [calendarEntries, setCalendarEntries] = useState<CampaignCalendarEntry[]>([]);
+  const [customTemplates, setCustomTemplates] = useState<CampaignTemplateDefinition[]>([]);
+
   // UI Navigation & Modals
   const [currentStage, setCurrentStage] = useState<number>(1);
   const [isVaultOpen, setIsVaultOpen] = useState<boolean>(false);
   const [isNewCampaignModalOpen, setIsNewCampaignModalOpen] = useState<boolean>(false);
   const [newCampTitle, setNewCampTitle] = useState<string>('');
   const [newCampObjective, setNewCampObjective] = useState<CampaignObjective>('lead_generation');
+  const [newWizardPlatforms, setNewWizardPlatforms] = useState<AdPlatformId[]>(['facebook', 'instagram']);
+  const [newWizardObjective, setNewWizardObjective] = useState<AdStudioObjectiveId>('lead_generation');
 
   // AI Loading States (per stage)
   const [aiBusyAction, setAiBusyAction] = useState<
@@ -200,30 +226,39 @@ export const CampaignStudioView: React.FC<CampaignStudioViewProps> = ({
   const [telemetry, setTelemetry] = useState<LiveCampaignTelemetry | null>(null);
   const [isLoadingTelemetry, setIsLoadingTelemetry] = useState<boolean>(false);
 
-  // Load persisted campaigns on mount or user change
+  // Load persisted campaigns, calendar entries, and custom templates on mount or user change
   useEffect(() => {
     let mounted = true;
     setIsLoadingCampaigns(true);
     const uid = auth.currentUser?.uid || user?.uid || '';
 
-    fetchUserCampaigns(uid, blueprint, profile)
-      .then(async (list) => {
+    Promise.all([
+      fetchUserCampaigns(uid, blueprint, profile),
+      fetchCampaignCalendarEntries().catch(() => [] as CampaignCalendarEntry[]),
+      fetchUserCampaignTemplates().catch(() => [] as CampaignTemplateDefinition[])
+    ])
+      .then(async ([list, calList, tplList]) => {
         if (!mounted) return;
+        setCalendarEntries(calList);
+        setCustomTemplates(tplList);
+
         if (list.length > 0) {
           setCampaigns(list);
           setActiveCampaign(list[0]);
-          setCurrentStage(list[0].currentStage || 1);
+          setCurrentStage(Math.min(8, Math.max(1, list[0].currentStage || 1)));
           setDestinationMode(list[0].destinationConfig?.mode || 'page_architect');
         } else {
-          const starter = createCampaignPipeline(
-            `${directorContext.businessName} — Launch Campaign`,
-            'lead_generation',
+          const starter = createNewStudioCampaign({
+            name: `${directorContext.businessName} — Launch Ad Campaign`,
+            userId: uid,
+            projectId: directorContext.projectId,
             blueprint,
             profile,
-            uid,
-            directorContext.projectId
-          );
-          const persisted = await saveCampaignToFirestore(starter);
+            userEmail: user?.email,
+            platforms: ['facebook', 'instagram'],
+            adObjective: 'lead_generation'
+          });
+          const persisted = await saveFullStudioCampaign(starter);
           if (!mounted) return;
           setCampaigns([persisted]);
           setActiveCampaign(persisted);
@@ -963,47 +998,185 @@ export const CampaignStudioView: React.FC<CampaignStudioViewProps> = ({
   // CAMPAIGN VAULT ACTIONS (CREATE / LOAD / DELETE)
   // =========================================================================
 
-  const handleCreateNewCampaign = async () => {
-    const uid = auth.currentUser?.uid || user?.uid || '';
-    const title = newCampTitle.trim() || `${directorContext.businessName} — New Campaign`;
-    const fresh = createCampaignPipeline(
-      title,
-      newCampObjective,
+  const ensureStudioDataHydrated = (camp: Campaign): Campaign => {
+    if (camp.studioData) return camp;
+    const sd = buildInitialStudioDataFromBrand({
       blueprint,
       profile,
-      uid,
-      directorContext.projectId
-    );
-    const persisted = await saveCampaignToFirestore(fresh);
+      userEmail: user?.email,
+      platforms: camp.platforms && camp.platforms.length > 0 ? camp.platforms : ['facebook', 'instagram']
+    });
+    return {
+      ...camp,
+      platforms: sd!.platforms,
+      wizardStep: camp.wizardStep || 1,
+      studioStatus: camp.studioStatus || 'draft',
+      startDate: camp.startDate || sd!.budget.startDate,
+      endDate: camp.endDate || sd!.budget.endDate,
+      studioData: sd
+    };
+  };
+
+  const handlePersistStudioCampaign = async (overrideCampaign: Campaign, silent = false) => {
+    setIsSaving(true);
+    try {
+      const saved = await saveFullStudioCampaign(overrideCampaign);
+      setActiveCampaign(saved);
+      setCampaigns((list) => [saved, ...list.filter((c) => c.id !== saved.id)]);
+      setLastSavedLabel(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      if (!silent) {
+        toast.success('Campaign saved to Cloud Workspace.');
+      }
+    } catch (err: any) {
+      if (!silent) {
+        toast.error(err?.message || 'Could not save campaign.');
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCreateNewCampaign = async (options?: { template?: CampaignTemplateDefinition }) => {
+    const uid = auth.currentUser?.uid || user?.uid || '';
+    const tpl = options?.template;
+    const objMeta = AD_STUDIO_OBJECTIVES.find((o) => o.id === (tpl?.objective || newWizardObjective));
+    const defaultTitle = tpl
+      ? `${directorContext.businessName} — ${tpl.name}`
+      : `${directorContext.businessName} — New Ad Campaign`;
+    const title = tpl ? defaultTitle : newCampTitle.trim() || defaultTitle;
+
+    const fresh = createNewStudioCampaign({
+      name: title,
+      userId: uid,
+      projectId: directorContext.projectId,
+      blueprint,
+      profile,
+      userEmail: user?.email,
+      platforms: tpl?.recommendedPlatforms || newWizardPlatforms,
+      adObjective: tpl?.objective || newWizardObjective,
+      template: tpl
+    });
+
+    const persisted = await saveFullStudioCampaign(fresh);
     setCampaigns((prev) => [persisted, ...prev]);
     setActiveCampaign(persisted);
     setCurrentStage(1);
+    setNewCampObjective(objMeta?.legacyObjective || newCampObjective);
     setNewCampTitle('');
     setIsNewCampaignModalOpen(false);
+    setStudioViewMode('wizard');
     toast.success(`Created "${persisted.name}"`);
   };
 
+  const handleContinueCampaignInWizard = (camp: Campaign) => {
+    const hydrated = ensureStudioDataHydrated(camp);
+    setActiveCampaign(hydrated);
+    setStudioViewMode('wizard');
+  };
+
+  const handleOpenFunnelPipeline = (camp: Campaign) => {
+    setActiveCampaign(camp);
+    setCurrentStage(Math.min(8, Math.max(1, camp.currentStage || 1)));
+    setDestinationMode(camp.destinationConfig?.mode || 'page_architect');
+    setStudioViewMode('funnel');
+  };
+
+  const handleDuplicateCampaign = async (camp: Campaign) => {
+    const hydrated = ensureStudioDataHydrated(camp);
+    const cloned: Campaign = {
+      ...hydrated,
+      id: `camp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      name: `${hydrated.name} (Copy)`,
+      status: 'draft',
+      studioStatus: 'draft',
+      brief: {
+        ...hydrated.brief,
+        campaignName: `${hydrated.brief.campaignName || hydrated.name} (Copy)`
+      },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    const saved = await saveFullStudioCampaign(cloned);
+    setCampaigns((prev) => [saved, ...prev]);
+    toast.success(`Duplicated "${camp.name}"`);
+  };
+
+  const handleArchiveToggleCampaign = async (camp: Campaign) => {
+    const isCurrentlyArchived = camp.status === 'archived' || camp.studioStatus === 'archived';
+    const nextStatus = isCurrentlyArchived ? 'draft' : 'archived';
+    const updated: Campaign = {
+      ...camp,
+      status: nextStatus,
+      studioStatus: nextStatus,
+      updatedAt: new Date().toISOString()
+    };
+    const saved = await saveFullStudioCampaign(updated);
+    setCampaigns((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+    if (activeCampaign?.id === saved.id) setActiveCampaign(saved);
+    toast.success(isCurrentlyArchived ? `Restored "${camp.name}"` : `Archived "${camp.name}"`);
+  };
+
   const handleDeleteCampaign = async (id: string) => {
-    if (campaigns.length <= 1) {
-      toast.info('Create another campaign before deleting the active one.');
-      return;
-    }
     await deleteCampaignFromFirestore(id);
     const remaining = campaigns.filter((c) => c.id !== id);
     setCampaigns(remaining);
-    if (activeCampaign?.id === id && remaining[0]) {
-      setActiveCampaign(remaining[0]);
-      setCurrentStage(remaining[0].currentStage || 1);
+    if (activeCampaign?.id === id) {
+      setActiveCampaign(remaining[0] || null);
+      if (remaining[0]) {
+        setCurrentStage(Math.min(8, Math.max(1, remaining[0].currentStage || 1)));
+      } else {
+        setStudioViewMode('hub');
+      }
     }
-    toast.success('Campaign deleted from Firestore.');
+    toast.success('Campaign deleted.');
   };
 
-  if (isLoadingCampaigns || !activeCampaign) {
+  const handleSaveAsTemplate = async (camp: Campaign) => {
+    const sd = camp.studioData;
+    if (!sd) {
+      toast.info('Add campaign strategy details before saving as a template.');
+      return;
+    }
+    const objMeta = AD_STUDIO_OBJECTIVES.find((o) => o.id === sd.adObjective);
+    const tpl: CampaignTemplateDefinition = {
+      id: `utpl_${Date.now().toString(36)}`,
+      name: camp.name,
+      category: 'My Templates',
+      objective: sd.adObjective,
+      description: sd.businessInfo.offerValueProp || `Reusable campaign setup for ${sd.businessInfo.businessName}`,
+      recommendedPlatforms: sd.platforms,
+      defaultAngle: sd.businessInfo.campaignAngle || 'Direct customer outcome angle',
+      copyAngles: ['benefit_driven', 'problem_solution'],
+      defaultDurationDays: sd.budget.durationDays || objMeta?.recommendedDurationDays || 14,
+      audienceHints: sd.targeting.interests.slice(0, 6),
+      creativeTip: sd.aiStrategy.creativeStrategy || 'Keep creative headline legible on mobile.',
+      isCustom: true
+    };
+    const saved = await saveUserCampaignTemplate(tpl);
+    setCustomTemplates((prev) => [saved, ...prev.filter((t) => t.id !== saved.id)]);
+    toast.success(`Saved "${saved.name}" to My Campaign Templates!`);
+  };
+
+  const handleSaveCalendarItem = async (
+    entry: Omit<CampaignCalendarEntry, 'id' | 'userId' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => {
+    const saved = await saveCampaignCalendarEntry(entry);
+    setCalendarEntries((prev) => [saved, ...prev.filter((e) => e.id !== saved.id)]);
+    toast.success('Calendar plan updated.');
+  };
+
+  const handleDeleteCalendarItem = async (entryId: string) => {
+    await deleteCampaignCalendarEntry(entryId);
+    setCalendarEntries((prev) => prev.filter((e) => e.id !== entryId));
+    toast.success('Removed calendar entry.');
+  };
+
+  if (isLoadingCampaigns) {
     return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 p-8">
         <Loader2 className="w-7 h-7 animate-spin text-[#FF9B35]" />
         <p className={cn('text-sm font-medium', isDark ? 'text-zinc-300' : 'text-[#52545A]')}>
-          Loading your Firestore Campaign Workspace...
+          Loading your Campaign Studio Workspace...
         </p>
       </div>
     );
@@ -1018,7 +1191,7 @@ export const CampaignStudioView: React.FC<CampaignStudioViewProps> = ({
       : 'bg-[#F8F7F4] border-[#E8E4DC] text-[#17191D] placeholder:text-[#777A80]/60'
   );
 
-  const primaryHook = getActiveHeroHeadline();
+  const primaryHook = activeCampaign ? getActiveHeroHeadline() : '';
   const pageArchitectHeroHeadline =
     pageArchitectState?.pageSectionsMap?.[pageArchitectState.funnelPages[0]?.id]?.find((s) => s.type === 'hero')
       ?.headline || '';
@@ -1026,14 +1199,255 @@ export const CampaignStudioView: React.FC<CampaignStudioViewProps> = ({
     Boolean(pageArchitectHeroHeadline) &&
     pageArchitectHeroHeadline.trim().toLowerCase() === primaryHook.trim().toLowerCase();
 
+  // Render New Campaign Modal + Hub / Wizard / Templates / Calendar when not in Funnel Pipeline mode
+  const renderNewCampaignModal = () =>
+    isNewCampaignModalOpen ? (
+      <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className={cn('w-full max-w-lg rounded-3xl border p-6 space-y-4', cardBg)}>
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-bold">Create Ad Campaign</h3>
+              <p className={cn('text-xs mt-0.5', mutedText)}>
+                Launch the guided 10-step wizard pre-filled with your Brand DNA.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsNewCampaignModalOpen(false)}
+              className={cn('p-1.5 rounded-full transition-colors cursor-pointer', isDark ? 'hover:bg-zinc-800' : 'hover:bg-[#F2EFE9]')}
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1.5">Campaign Name</label>
+            <input
+              className={inputCls}
+              value={newCampTitle}
+              onChange={(e) => setNewCampTitle(e.target.value)}
+              placeholder={`${directorContext.businessName} — Launch Ad Campaign`}
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1.5">Target Platforms</label>
+            <div className="grid grid-cols-3 gap-2">
+              {AD_PLATFORMS.map((plat) => {
+                const selected = newWizardPlatforms.includes(plat.id);
+                return (
+                  <button
+                    key={plat.id}
+                    type="button"
+                    onClick={() =>
+                      setNewWizardPlatforms((prev) =>
+                        prev.includes(plat.id)
+                          ? prev.length > 1
+                            ? prev.filter((p) => p !== plat.id)
+                            : prev
+                          : [...prev, plat.id]
+                      )
+                    }
+                    className={cn(
+                      'px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer',
+                      selected
+                        ? isDark
+                          ? 'bg-[#FF9B35]/15 border-[#FF9B35] text-white'
+                          : 'bg-[#FFF5EC] border-[#FF9B35] text-[#17191D]'
+                        : isDark
+                        ? 'bg-zinc-950 border-zinc-800 text-zinc-400'
+                        : 'bg-[#F8F7F4] border-[#E8E4DC] text-[#52545A]'
+                    )}
+                  >
+                    {plat.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1.5">Campaign Objective</label>
+            <select
+              className={inputCls}
+              value={newWizardObjective}
+              onChange={(e) => setNewWizardObjective(e.target.value as AdStudioObjectiveId)}
+            >
+              {AD_STUDIO_OBJECTIVES.map((obj) => (
+                <option key={obj.id} value={obj.id}>
+                  {obj.label} ({obj.metaEquivalent})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsNewCampaignModalOpen(false);
+                setStudioViewMode('templates');
+              }}
+              className={cn('text-xs font-semibold underline cursor-pointer', mutedText)}
+            >
+              Or pick from 10 Campaign Templates →
+            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsNewCampaignModalOpen(false)}
+                className={cn('px-4 py-2 rounded-full border text-xs font-semibold cursor-pointer', isDark ? 'border-zinc-700 hover:bg-zinc-800' : 'border-[#E8E4DC] hover:bg-[#F2EFE9]')}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCreateNewCampaign()}
+                className="px-5 py-2 rounded-full bg-nc-gradient hover:opacity-95 text-white text-xs font-semibold shadow-sm cursor-pointer"
+              >
+                Start Guided Wizard
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    ) : null;
+
+  if (studioViewMode !== 'funnel' || !activeCampaign) {
+    return (
+      <div className={cn('min-h-screen pb-16', isDark ? 'bg-[#09090b] text-zinc-100' : 'bg-[#F8F7F4] text-[#17191D]')}>
+        {studioViewMode !== 'wizard' && (
+          <div className={cn('border-b sticky top-0 z-30 backdrop-blur-md', isDark ? 'bg-[#09090b]/95 border-zinc-800' : 'bg-white/95 border-[#E8E4DC]')}>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                {(['hub', 'templates', 'calendar'] as const).map((tab) => {
+                  const label =
+                    tab === 'hub' ? 'Campaign Hub' : tab === 'templates' ? 'Templates Library' : 'Planning Calendar';
+                  const active = studioViewMode === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setStudioViewMode(tab)}
+                      className={cn(
+                        'px-4 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer whitespace-nowrap',
+                        active
+                          ? isDark
+                            ? 'bg-white text-[#17191D] border-white shadow-xs'
+                            : 'bg-[#17191D] text-white border-[#17191D] shadow-xs'
+                          : isDark
+                          ? 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+                          : 'bg-[#F8F7F4] border-[#E8E4DC] text-[#52545A] hover:bg-[#F2EFE9]'
+                      )}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+                {activeCampaign && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenFunnelPipeline(activeCampaign)}
+                    className={cn(
+                      'px-4 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer whitespace-nowrap',
+                      isDark ? 'border-zinc-800 text-zinc-300 hover:bg-zinc-800' : 'border-[#E8E4DC] bg-white text-[#52545A] hover:bg-[#F2EFE9]'
+                    )}
+                  >
+                    Funnel & Domain Pipeline
+                  </button>
+                )}
+              </div>
+
+              <div
+                className={cn(
+                  'px-3.5 py-1.5 rounded-full border text-xs font-semibold tabular-nums flex items-center gap-1.5 whitespace-nowrap shrink-0',
+                  isDark ? 'bg-zinc-900 border-zinc-800 text-[#FF9B35]' : 'bg-[#FFF5EC] border-[#FF9B35]/30 text-[#17191D]'
+                )}
+              >
+                <Zap className="w-3.5 h-3.5 text-[#FF9B35]" />
+                {credits ?? 0} Credits
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+          {studioViewMode === 'hub' && (
+            <CampaignDashboardHub
+              campaigns={campaigns}
+              isDark={isDark}
+              onCreateNew={() => setIsNewCampaignModalOpen(true)}
+              onContinueCampaign={handleContinueCampaignInWizard}
+              onOpenTemplates={() => setStudioViewMode('templates')}
+              onOpenCalendar={() => setStudioViewMode('calendar')}
+              onDuplicateCampaign={handleDuplicateCampaign}
+              onArchiveToggleCampaign={handleArchiveToggleCampaign}
+              onDeleteCampaign={handleDeleteCampaign}
+              onOpenFunnelMode={handleOpenFunnelPipeline}
+            />
+          )}
+
+          {studioViewMode === 'templates' && (
+            <CampaignTemplatesView
+              customTemplates={customTemplates}
+              isDark={isDark}
+              onSelectTemplate={(template) => handleCreateNewCampaign({ template })}
+              onBack={() => setStudioViewMode('hub')}
+            />
+          )}
+
+          {studioViewMode === 'calendar' && (
+            <CampaignCalendarView
+              campaigns={campaigns}
+              entries={calendarEntries}
+              isDark={isDark}
+              onBack={() => setStudioViewMode('hub')}
+              onSaveEntry={handleSaveCalendarItem}
+              onDeleteEntry={handleDeleteCalendarItem}
+              onOpenCampaign={handleContinueCampaignInWizard}
+            />
+          )}
+
+          {studioViewMode === 'wizard' && activeCampaign && (
+            <CampaignWizardWorkspace
+              campaign={ensureStudioDataHydrated(activeCampaign)}
+              blueprint={blueprint}
+              profile={profile}
+              userEmail={user?.email}
+              credits={credits ?? 0}
+              isDark={isDark}
+              onSyncCredits={syncCreditsBalance}
+              onChangeCampaign={(updated) => {
+                setActiveCampaign(updated);
+                setCampaigns((list) => [updated, ...list.filter((c) => c.id !== updated.id)]);
+              }}
+              onPersistCampaign={handlePersistStudioCampaign}
+              onSaveAsTemplate={handleSaveAsTemplate}
+              onBackToDashboard={() => setStudioViewMode('hub')}
+            />
+          )}
+        </div>
+
+        {renderNewCampaignModal()}
+      </div>
+    );
+  }
+
   return (
     <div className={cn('min-h-screen pb-16', isDark ? 'bg-[#09090b] text-zinc-100' : 'bg-[#F8F7F4] text-[#17191D]')}>
       {/* =================================================================== */}
-      {/* TOP WORKSPACE CONTROL BAR */}
+      {/* TOP WORKSPACE CONTROL BAR (FUNNEL & DOMAIN PIPELINE MODE) */}
       {/* =================================================================== */}
       <div className={cn('border-b sticky top-0 z-30 backdrop-blur-md', isDark ? 'bg-[#09090b]/95 border-zinc-800' : 'bg-white/95 border-[#E8E4DC]')}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setStudioViewMode('hub')}
+              className={cn(
+                'px-3 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition',
+                isDark ? 'border-zinc-700 hover:bg-zinc-800 text-zinc-200' : 'border-[#E8E4DC] bg-white hover:bg-[#F2EFE9] text-[#17191D]'
+              )}
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Studio Hub
+            </button>
             <div className="w-9 h-9 rounded-full bg-nc-gradient text-white flex items-center justify-center shrink-0 shadow-xs">
               <Megaphone className="w-4 h-4" />
             </div>
@@ -2965,7 +3379,7 @@ export const CampaignStudioView: React.FC<CampaignStudioViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleCreateNewCampaign}
+                onClick={() => handleCreateNewCampaign()}
                 className="px-5 py-2 rounded-full bg-nc-gradient hover:opacity-95 text-white text-xs font-semibold shadow-sm"
               >
                 Create Campaign

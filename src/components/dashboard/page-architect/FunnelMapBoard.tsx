@@ -17,6 +17,7 @@ import {
   Sparkles,
   Trash2,
   Unlock,
+  Wand2,
 } from 'lucide-react';
 import {
   CreativeDirectorContext,
@@ -56,6 +57,7 @@ interface FunnelMapBoardProps {
   onApproveMap: () => void;
   onUnlockMap: () => void;
   onOpenOrGeneratePage: (pageId: string) => void;
+  onOpenPromptStudio?: (pageId: string) => void;
   onRegeneratePage: (pageId: string) => void;
   onUpdateFunnelPages: (pages: FunnelStep[]) => void;
 }
@@ -78,6 +80,7 @@ export const FunnelMapBoard: React.FC<FunnelMapBoardProps> = ({
   onApproveMap,
   onUnlockMap,
   onOpenOrGeneratePage,
+  onOpenPromptStudio,
   onRegeneratePage,
   onUpdateFunnelPages,
 }) => {
@@ -368,7 +371,7 @@ export const FunnelMapBoard: React.FC<FunnelMapBoardProps> = ({
           </div>
         </section>
 
-        {/* 5 Conversion Funnel Templates Gallery (Webinar + Product Sales) */}
+        {/* Conversion Funnel Templates Gallery */}
         {onApplyTemplate && (
           <section className="rounded-3xl border border-[#E8E4DC] bg-white p-6 space-y-5 shadow-2xs">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-[#E8E4DC] pb-4">
@@ -377,20 +380,24 @@ export const FunnelMapBoard: React.FC<FunnelMapBoardProps> = ({
                   <LayoutTemplate className="w-3.5 h-3.5 text-[#FF9B35]" />
                   <span>Conversion-Ready Architectures</span>
                   <span>·</span>
-                  <span className="text-[#17191D]">5 Webinar &amp; Product Sales Templates</span>
+                  <span className="text-[#17191D]">
+                    {PAGE_ARCHITECT_FUNNEL_TEMPLATES.length} Conversion Funnel Templates
+                  </span>
                 </div>
                 <h2 className="text-lg font-extrabold tracking-tight text-[#17191D]">
-                  Select a Complete Funnel Template (Registration, Confirmation, Replay &amp; Checkout)
+                  Select a Complete Funnel Template (Webinar, Product Sales, Diagnostic, Challenge &amp; Case Study Flows)
                 </h2>
               </div>
 
-              <div className="flex items-center gap-1 rounded-full border border-[#E8E4DC] bg-[#F8F7F4] p-1 text-xs shrink-0">
+              <div className="flex flex-wrap items-center gap-1 rounded-full border border-[#E8E4DC] bg-[#F8F7F4] p-1 text-xs shrink-0">
                 {(
                   [
-                    { id: 'all', label: 'All (5)' },
-                    { id: 'webinar', label: 'Webinar Funnels' },
-                    { id: 'product_sales', label: 'Product Sales' },
-                    { id: 'hybrid', label: 'SaaS Demo' },
+                    { id: 'all', label: `All (${PAGE_ARCHITECT_FUNNEL_TEMPLATES.length})` },
+                    { id: 'webinar', label: 'Webinar' },
+                    { id: 'product_sales', label: 'Product & Tripwire' },
+                    { id: 'lead_gen', label: 'Diagnostic Audit' },
+                    { id: 'challenge', label: 'Challenge' },
+                    { id: 'hybrid', label: 'Demo & B2B' },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -600,7 +607,12 @@ export const FunnelMapBoard: React.FC<FunnelMapBoardProps> = ({
           <div className="flex items-stretch gap-2 min-w-max pb-2">
             {funnelPages.map((page, index) => {
               const generatedSections = pageSectionsMap[page.id];
-              const isGenerated = Boolean(generatedSections && generatedSections.length > 0);
+              const isPromptStudioBuilt = Boolean(
+                page.renderEngine === 'prompt_studio' && page.customHtml?.trim()
+              );
+              const isGenerated =
+                isPromptStudioBuilt ||
+                Boolean(generatedSections && generatedSections.length > 0);
               const isEditingThisStep = editingStepId === page.id && !mapApproved;
               const isDropTarget = dragOverStepIndex === index && draggedStepIndex !== index;
 
@@ -696,10 +708,18 @@ export const FunnelMapBoard: React.FC<FunnelMapBoardProps> = ({
                             <span
                               className={cn(
                                 'text-[11px] font-semibold',
-                                isGenerated ? 'text-emerald-700' : 'text-[#777A80]'
+                                isPromptStudioBuilt
+                                  ? 'text-[#B45309]'
+                                  : isGenerated
+                                  ? 'text-emerald-700'
+                                  : 'text-[#777A80]'
                               )}
                             >
-                              {isGenerated ? 'Generated' : 'Ready'}
+                              {isPromptStudioBuilt
+                                ? 'Prompt Studio'
+                                : isGenerated
+                                ? 'Generated'
+                                : 'Ready'}
                             </span>
                           )}
                         </div>
@@ -844,25 +864,42 @@ export const FunnelMapBoard: React.FC<FunnelMapBoardProps> = ({
                           <span className="font-mono text-[#777A80]">Draft</span>
                         </div>
                       ) : (
-                        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            onClick={() => onOpenOrGeneratePage(page.id)}
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-full bg-[#17191D] hover:bg-[#262930] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-[#FF9B35]" />
-                            <span>{isGenerated ? 'Open Page View' : 'Generate Page'}</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-
-                          {isGenerated && (
+                        <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => onRegeneratePage(page.id)}
-                              title="Regenerate Page from Foundation & Cofounder"
-                              className="p-2 rounded-full border border-[#E8E4DC] bg-white hover:bg-[#F2EFE9] text-[#17191D] transition-colors cursor-pointer shrink-0"
+                              onClick={() => onOpenOrGeneratePage(page.id)}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-full bg-[#17191D] hover:bg-[#262930] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                             >
-                              <RefreshCw className="w-3.5 h-3.5" />
+                              <Sparkles className="w-3.5 h-3.5 text-[#FF9B35]" />
+                              <span>{isGenerated ? 'Open Page View' : 'Generate Page'}</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+
+                            {isGenerated && (
+                              <button
+                                type="button"
+                                onClick={() => onRegeneratePage(page.id)}
+                                title="Regenerate Page from Foundation & Cofounder"
+                                className="p-2 rounded-full border border-[#E8E4DC] bg-white hover:bg-[#F2EFE9] text-[#17191D] transition-colors cursor-pointer shrink-0"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          {onOpenPromptStudio && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenPromptStudio(page.id)}
+                              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-full border border-[#E8E4DC] bg-[#F8F7F4] hover:border-[#17191D] hover:bg-white text-[#17191D] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <Wand2 className="w-3.5 h-3.5 text-[#FF9B35]" />
+                              <span>
+                                {isPromptStudioBuilt
+                                  ? 'Edit in AI Prompt Studio'
+                                  : 'Build Interactive Style (Prompt Studio)'}
+                              </span>
                             </button>
                           )}
                         </div>

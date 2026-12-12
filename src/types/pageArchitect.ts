@@ -26,7 +26,12 @@ export type FunnelBlueprintPresetId =
   | 'webinar_saas_demo'
   | 'product_flagship_sales'
   | 'webinar_coaching_program'
-  | 'product_vsl_drop';
+  | 'product_vsl_drop'
+  | 'lead_diagnostic_scorecard'
+  | 'tripwire_bundle_bridge'
+  | 'challenge_sprint_funnel'
+  | 'b2b_case_study_booking'
+  | 'newsletter_playbook_monetizer';
 
 export type PaymentProviderMode =
   | 'internal'
@@ -42,6 +47,14 @@ export interface FunnelDestinationConfig {
   paypalUrl?: string;
   openInNewTab?: boolean;
 }
+
+export type PageDesignStyleId =
+  | 'obsidian_bento'
+  | 'editorial_luxury'
+  | 'swiss_precision'
+  | 'warm_organic'
+  | 'direct_response_vsl'
+  | 'kinetic_showcase';
 
 export interface FunnelStep {
   id: string;
@@ -69,6 +82,12 @@ export interface FunnelStep {
   seoDescription?: string;
   ga4Id?: string;
   metaPixelId?: string;
+  renderEngine?: 'blocks' | 'prompt_studio';
+  designStyleId?: PageDesignStyleId;
+  customPrompt?: string;
+  customHtml?: string;
+  studioSummary?: string;
+  studioHistory?: Array<{ instruction: string; timestamp: string }>;
 }
 
 export interface SectionItem {

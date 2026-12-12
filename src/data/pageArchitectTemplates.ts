@@ -17,8 +17,18 @@ import productBundleHero from '../assets/images/pa_product_bundle_hero_179595675
 import replayScreeningRoom from '../assets/images/pa_replay_screening_room_1795956753213.jpg';
 import adKeynoteWorkshop from '../assets/images/ad_keynote_workshop_1795713171687.jpg';
 import adLuxuryProduct from '../assets/images/ad_luxury_product_1795713170284.jpg';
+import diagnosticAuditHero from '../assets/images/pa_diagnostic_audit_hero_1796719650388.jpg';
+import tripwireKitHero from '../assets/images/pa_tripwire_kit_hero_1796719652052.jpg';
+import challengeSprintHero from '../assets/images/pa_challenge_sprint_hero_1796719649406.jpg';
+import caseStudyBookingHero from '../assets/images/pa_case_study_booking_hero_1796719651657.jpg';
+import newsletterPlaybookHero from '../assets/images/pa_newsletter_playbook_hero_1796719651982.jpg';
 
-export type TemplateFunnelCategory = 'webinar' | 'product_sales' | 'hybrid';
+export type TemplateFunnelCategory =
+  | 'webinar'
+  | 'product_sales'
+  | 'hybrid'
+  | 'lead_gen'
+  | 'challenge';
 
 export interface TemplatePaletteTokens {
   bgColor: string;
@@ -39,6 +49,11 @@ export interface PageArchitectFunnelTemplateMeta {
     | 'product_flagship_sales'
     | 'webinar_coaching_program'
     | 'product_vsl_drop'
+    | 'lead_diagnostic_scorecard'
+    | 'tripwire_bundle_bridge'
+    | 'challenge_sprint_funnel'
+    | 'b2b_case_study_booking'
+    | 'newsletter_playbook_monetizer'
   >;
   name: string;
   category: TemplateFunnelCategory;
@@ -207,6 +222,162 @@ export const PAGE_ARCHITECT_FUNNEL_TEMPLATES: PageArchitectFunnelTemplateMeta[] 
       'Direct product checkout with instant Paystack / PayPal / custom link support',
     ],
   },
+  {
+    id: 'lead_diagnostic_scorecard',
+    name: 'Diagnostic Scorecard & Audit Funnel',
+    category: 'lead_gen',
+    categoryLabel: 'Lead & Audit Funnel',
+    tagline: 'Deep Slate & Electric Cyan · Diagnostic -> Scorecard Opt-In -> Paid Audit -> Report Vault',
+    description:
+      'High-intent assessment architecture that diagnoses buyer bottlenecks on page one, captures scorecard emails, and bridges into a paid rapid-audit fast track.',
+    previewImage: diagnosticAuditHero,
+    palette: {
+      bgColor: '#0A1628',
+      surfaceColor: '#11223D',
+      textColor: '#F8FAFC',
+      mutedTextColor: '#94A3B8',
+      accentColor: '#06B6D4',
+      accentTextColor: '#042F2E',
+      fontFamily: "'Space Grotesk', sans-serif",
+      footerBgColor: '#060E1A',
+    },
+    pageFlow: [
+      { label: 'Diagnostic', slug: '/' },
+      { label: 'Scorecard', slug: '/scorecard' },
+      { label: 'Fast-Track Audit', slug: '/audit-fast-track' },
+      { label: 'Report Ready', slug: '/report-ready' },
+    ],
+    conversionHighlights: [
+      'Diagnostic benchmark framing built for qualified lead capture',
+      'Custom scorecard request bridge pre-selling core bottlenecks',
+      'Paid deep-dive audit checkout & instant report delivery vault',
+    ],
+  },
+  {
+    id: 'tripwire_bundle_bridge',
+    name: 'Tripwire Starter Kit & OTO Funnel',
+    category: 'product_sales',
+    categoryLabel: 'Tripwire Funnel',
+    tagline: 'Matte Charcoal & Signal Rose · Free Kit -> Tripwire Offer -> Checkout -> Pro OTO -> Vault',
+    description:
+      'Five-stage customer acquisition engine pairing a zero-friction starter checklist opt-in with an irresistible low-ticket kit, express checkout, and one-click pro bundle upgrade.',
+    previewImage: tripwireKitHero,
+    palette: {
+      bgColor: '#141416',
+      surfaceColor: '#1C1C20',
+      textColor: '#FAFAFA',
+      mutedTextColor: '#A1A1AA',
+      accentColor: '#F43F5E',
+      accentTextColor: '#FFFFFF',
+      fontFamily: "'Outfit', sans-serif",
+      footerBgColor: '#0B0B0D',
+    },
+    pageFlow: [
+      { label: 'Free Kit', slug: '/' },
+      { label: 'Starter Offer', slug: '/starter-kit' },
+      { label: 'Checkout', slug: '/checkout' },
+      { label: 'Pro Upsell', slug: '/vip-bundle' },
+      { label: 'Kit Vault', slug: '/kit-access' },
+    ],
+    conversionHighlights: [
+      'Checklist opt-in transitioning immediately into a self-liquidating tripwire',
+      'Compare-at stack + risk-free guarantee maximizing buyer conversion',
+      'One-click Pro Bundle upsell & instant Day-1 resource delivery',
+    ],
+  },
+  {
+    id: 'challenge_sprint_funnel',
+    name: '5-Day Live Challenge & VIP Pass',
+    category: 'challenge',
+    categoryLabel: 'Challenge Funnel',
+    tagline: 'Warm Studio Paper & Tangerine · Sprint Reg -> VIP Upgrade -> Replay Vault -> Cohort Pay',
+    description:
+      'Day-by-day interactive sprint registration funnel engineered for multi-day challenges, cohorts, and workshops with an immediate VIP backstage upgrade and daily replay theater.',
+    previewImage: challengeSprintHero,
+    palette: {
+      bgColor: '#FBF7F0',
+      surfaceColor: '#FFFFFF',
+      textColor: '#18181B',
+      mutedTextColor: '#52525B',
+      accentColor: '#EA580C',
+      accentTextColor: '#FFFFFF',
+      fontFamily: "'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif",
+      footerBgColor: '#F3EDE2',
+    },
+    pageFlow: [
+      { label: 'Sprint Reg', slug: '/' },
+      { label: 'VIP Upgrade', slug: '/vip-upgrade' },
+      { label: 'Replay Vault', slug: '/replay-vault' },
+      { label: 'Cohort Pay', slug: '/vip-checkout' },
+    ],
+    conversionHighlights: [
+      'Curriculum day-by-day capabilities showcase driving high registration intent',
+      'Immediate VIP Backstage Pass upsell monetizing sprint signups',
+      'Organized sprint replay hub with direct cohort checkout integration',
+    ],
+  },
+  {
+    id: 'b2b_case_study_booking',
+    name: 'B2B Case Study & Strategy Call',
+    category: 'hybrid',
+    categoryLabel: 'Case Study -> Call',
+    tagline: 'Executive Porcelain & Steel Blue · Proof Landing -> Video Case Study -> Apply -> Call Pass',
+    description:
+      'Consultative B2B agency and advisory funnel leading with verified client metrics, routing prospects through a 12-minute case study breakdown into strategy call qualification.',
+    previewImage: caseStudyBookingHero,
+    palette: {
+      bgColor: '#F4F6F9',
+      surfaceColor: '#FFFFFF',
+      textColor: '#0F172A',
+      mutedTextColor: '#475569',
+      accentColor: '#0284C7',
+      accentTextColor: '#FFFFFF',
+      fontFamily: "'Public Sans', 'Manrope', sans-serif",
+      footerBgColor: '#E9EEF5',
+    },
+    pageFlow: [
+      { label: 'Case Proof', slug: '/' },
+      { label: 'Video Study', slug: '/case-study' },
+      { label: 'Apply Call', slug: '/apply' },
+      { label: 'Confirmed', slug: '/call-confirmed' },
+    ],
+    conversionHighlights: [
+      'Proof-first B2B hierarchy placing verified outcomes right after the hero',
+      '12-minute architecture breakdown video building pre-call authority',
+      'Qualification form & .ics calendar confirmation pass with prep checklist',
+    ],
+  },
+  {
+    id: 'newsletter_playbook_monetizer',
+    name: 'Newsletter Playbook & Membership',
+    category: 'product_sales',
+    categoryLabel: 'Newsletter Funnel',
+    tagline: 'Deep Forest Moss & Mint · Playbook Squeeze -> Welcome Offer -> Membership -> Issue Vault',
+    description:
+      'Creator and publication growth funnel converting free newsletter subscribers on the confirmation bridge into paid annual playbook members and recurring community tiers.',
+    previewImage: newsletterPlaybookHero,
+    palette: {
+      bgColor: '#071612',
+      surfaceColor: '#0E241E',
+      textColor: '#ECFDF5',
+      mutedTextColor: '#A7F3D0',
+      accentColor: '#34D399',
+      accentTextColor: '#022C22',
+      fontFamily: "'Playfair Display', Georgia, serif",
+      footerBgColor: '#040D0A',
+    },
+    pageFlow: [
+      { label: 'Playbook Opt-In', slug: '/' },
+      { label: 'Welcome Offer', slug: '/welcome-offer' },
+      { label: 'Join Pass', slug: '/join' },
+      { label: 'Issue Vault', slug: '/vault' },
+    ],
+    conversionHighlights: [
+      'High-authority botanical editorial visual system built for publications',
+      'Thank-you bridge Monetizer turning free subscribers into paying members',
+      'Direct Paystack / PayPal / Card membership checkout & archive vault',
+    ],
+  },
 ];
 
 function resolveTemplateSectionImage(
@@ -249,6 +420,37 @@ function resolveTemplateSectionImage(
       if (secType === 'webinar_confirmation') return productBundleHero;
       if (secType === 'webinar_replay' || secType === 'checkout_form') return saasDemoHero;
       if (secType === 'amenities') return productBundleHero;
+      return undefined;
+    case 'lead_diagnostic_scorecard':
+      if (secType === 'hero' || secType === 'optin_form') return diagnosticAuditHero;
+      if (secType === 'showcase' || secType === 'product_offer' || secType === 'checkout_form') {
+        return saasDemoHero;
+      }
+      if (secType === 'amenities' || secType === 'testimonials') return ctx.brandAssets.featureUrl;
+      return undefined;
+    case 'tripwire_bundle_bridge':
+      if (secType === 'hero' || secType === 'product_offer' || secType === 'checkout_form') {
+        return tripwireKitHero;
+      }
+      if (secType === 'optin_form' || secType === 'upsell_offer') return productBundleHero;
+      if (secType === 'showcase' || secType === 'testimonials') return adLuxuryProduct;
+      return undefined;
+    case 'challenge_sprint_funnel':
+      if (secType === 'webinar_registration' || secType === 'upsell_offer') return challengeSprintHero;
+      if (secType === 'webinar_replay' || secType === 'product_offer' || secType === 'checkout_form') {
+        return adKeynoteWorkshop;
+      }
+      if (secType === 'showcase' || secType === 'amenities') return ctx.brandAssets.lifestyleUrl;
+      return undefined;
+    case 'b2b_case_study_booking':
+      if (secType === 'hero' || secType === 'optin_form') return caseStudyBookingHero;
+      if (secType === 'webinar_replay' || secType === 'showcase') return saasDemoHero;
+      if (secType === 'webinar_confirmation' || secType === 'testimonials') return replayScreeningRoom;
+      return undefined;
+    case 'newsletter_playbook_monetizer':
+      if (secType === 'hero' || secType === 'optin_form') return newsletterPlaybookHero;
+      if (secType === 'product_offer' || secType === 'checkout_form') return adLuxuryProduct;
+      if (secType === 'showcase' || secType === 'amenities') return ctx.brandAssets.featureUrl;
       return undefined;
   }
 }
@@ -352,6 +554,159 @@ function tailorSectionCopyForTemplate(
         badge: 'VSL PRODUCT REVEAL · LAUNCH WINDOW',
         headline: `Watch the ${offer} Reveal & Claim Launch Pricing`,
         durationText: '18:40 Reveal VSL',
+      };
+    }
+  }
+
+  if (templateId === 'lead_diagnostic_scorecard') {
+    if (sec.type === 'hero') {
+      return {
+        ...sec,
+        layoutVariant: 'centered',
+        badge: `${biz.toUpperCase()} · 4-MINUTE DIAGNOSTIC AUDIT`,
+        headline: `Benchmark Your ${audience} Pipeline Readiness Score`,
+        subheadline: `Pinpoint exactly where ${pain.toLowerCase()} slows down revenue before spending another quarter guessing.`,
+        primaryCtaText: 'Run Free Diagnostic Scorecard',
+        primaryCtaHref: '/scorecard',
+        secondaryCtaText: 'Inspect Audit Criteria',
+        secondaryCtaHref: '#showcase',
+      };
+    }
+    if (sec.type === 'optin_form') {
+      return {
+        ...sec,
+        badge: 'INSTANT SCORECARD DELIVERY',
+        headline: `Get Your Custom ${biz} Readiness Report`,
+        subheadline: `Enter your work email to receive your scored action roadmap plus benchmark comparisons for ${audience}.`,
+        primaryCtaText: 'Generate My Scorecard',
+      };
+    }
+    if (sec.type === 'product_offer') {
+      return {
+        ...sec,
+        badge: 'FAST-TRACK IMPLEMENTATION AUDIT',
+        headline: `Turn Your Scorecard Into a Done-With-You Fix (${ctx.pricePoint})`,
+      };
+    }
+  }
+
+  if (templateId === 'tripwire_bundle_bridge') {
+    if (sec.type === 'hero') {
+      return {
+        ...sec,
+        layoutVariant: 'split',
+        badge: `FREE STARTER RESOURCE · ${biz.toUpperCase()}`,
+        headline: `Download the ${offer} Quick-Start Blueprint`,
+        subheadline: `Get our field-tested checklists built for ${audience} ready to fix ${pain.toLowerCase()} today.`,
+        primaryCtaText: 'Send My Free Starter Kit',
+        primaryCtaHref: '#optin-form',
+      };
+    }
+    if (sec.type === 'product_offer') {
+      return {
+        ...sec,
+        badge: 'ONE-TIME TRIPWIRE OFFER · INSTANT UNLOCK',
+        headline: `Upgrade to the Complete ${offer} Execution Pack`,
+        primaryCtaText: `Claim Starter Pack (${ctx.pricePoint})`,
+      };
+    }
+    if (sec.type === 'upsell_offer') {
+      return {
+        ...sec,
+        badge: 'PRO BUNDLE UPGRADE · 60% SAVINGS',
+        headline: `Add Every Pro Template & Implementation Walkthrough`,
+      };
+    }
+  }
+
+  if (templateId === 'challenge_sprint_funnel') {
+    if (sec.type === 'webinar_registration') {
+      return {
+        ...sec,
+        badge: `5-DAY LIVE IMPLEMENTATION SPRINT · ${biz.toUpperCase()}`,
+        headline: `5 Days to Deploy ${offer} for ${audience}`,
+        subheadline: `Daily 35-minute live action sprints turning ${pain.toLowerCase()} into a working production asset by Friday.`,
+        primaryCtaText: 'Save My Free Sprint Seat',
+        durationText: '5 Daily 35-Min Action Sessions',
+        eventDateText: 'Starts Next Monday · 5-Day Live Cohort',
+      };
+    }
+    if (sec.type === 'upsell_offer') {
+      return {
+        ...sec,
+        badge: 'VIP BACKSTAGE PASS · LIMITED SEATS',
+        headline: `Upgrade to VIP Access: Live Feedback, Replays & Workbook Vault`,
+        primaryCtaText: `Add VIP Backstage Pass (${ctx.pricePoint})`,
+      };
+    }
+    if (sec.type === 'webinar_replay') {
+      return {
+        ...sec,
+        badge: 'SPRINT REPLAY VAULT',
+        headline: `Catch Every ${biz} Challenge Session On Demand`,
+      };
+    }
+  }
+
+  if (templateId === 'b2b_case_study_booking') {
+    if (sec.type === 'hero') {
+      return {
+        ...sec,
+        layoutVariant: 'split',
+        badge: `VERIFIED B2B CASE STUDY · ${biz.toUpperCase()}`,
+        headline: `How ${audience} Eliminate ${pain.replace(/\.$/, '')} With ${offer}`,
+        subheadline: `${ctx.positioning} Watch the 12-minute client breakdown before scheduling your private strategy call.`,
+        primaryCtaText: 'Watch 12-Min Case Study',
+        primaryCtaHref: '/case-study',
+        secondaryCtaText: 'Read Client Proof',
+        secondaryCtaHref: '#testimonials',
+      };
+    }
+    if (sec.type === 'webinar_replay') {
+      return {
+        ...sec,
+        badge: '12-MINUTE ARCHITECTURE CASE STUDY',
+        headline: `Inside the ${biz} System: Real Pipeline Metrics & Breakdown`,
+        durationText: '12:25 Case Study Video',
+        primaryCtaText: 'Apply for Strategy Call',
+      };
+    }
+    if (sec.type === 'optin_form') {
+      return {
+        ...sec,
+        badge: 'STRATEGY SESSION QUALIFICATION',
+        headline: `Request Your Private ${biz} Strategy Audit`,
+        primaryCtaText: 'Submit Application & Confirm Slot',
+      };
+    }
+  }
+
+  if (templateId === 'newsletter_playbook_monetizer') {
+    if (sec.type === 'hero') {
+      return {
+        ...sec,
+        layoutVariant: 'centered',
+        badge: `WEEKLY EXECUTIVE DISPATCH · ${biz.toUpperCase()}`,
+        headline: `The Practical Playbook for ${audience}`,
+        subheadline: `Join operators receiving our distilled field notes on ${offer} — zero fluff, actionable every Tuesday.`,
+        primaryCtaText: 'Subscribe & Unlock Issue #1',
+        primaryCtaHref: '#optin-form',
+      };
+    }
+    if (sec.type === 'optin_form') {
+      return {
+        ...sec,
+        badge: 'FREE SUBSCRIBER PLAYBOOK ACCESS',
+        headline: `Get Issue #1 + Our Private Benchmark Archive`,
+        primaryCtaText: 'Join Free & Read Issue #1',
+      };
+    }
+    if (sec.type === 'product_offer') {
+      return {
+        ...sec,
+        badge: 'NEW SUBSCRIBER WELCOME OFFER',
+        headline: `Unlock All-Access Pro Briefings & Full Playbook Library`,
+        primaryCtaText: `Join Pro Membership — ${ctx.pricePoint}`,
       };
     }
   }

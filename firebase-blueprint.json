@@ -154,13 +154,20 @@
         "utmSlug": { "type": "string", "maxLength": 128 },
         "currentStage": { "type": "number" },
         "completedStages": { "type": "array" },
-        "status": { "type": "string", "enum": ["draft", "in_progress", "ready", "active", "paused", "archived"] },
+        "status": { "type": "string", "enum": ["draft", "in_progress", "ready", "active", "paused", "archived", "generating", "ready_for_review", "ready_for_launch", "completed"] },
+        "studioStatus": { "type": "string", "enum": ["draft", "generating", "ready_for_review", "ready_for_launch", "completed", "archived"] },
+        "wizardStep": { "type": "number" },
+        "platforms": { "type": "array" },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
         "brief": { "type": "object" },
         "strategy": { "type": "object" },
         "copySuite": { "type": "object" },
         "creativeBriefs": { "type": "array" },
         "creatives": { "type": "array" },
         "destinationConfig": { "type": "object" },
+        "studioData": { "type": "object" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -749,6 +756,111 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "userId", "projectId", "siteId", "hostname", "type", "targetType", "verificationToken", "txtVerified", "routingVerified", "sslStatus", "status", "createdAt", "updatedAt"]
+    },
+    "CampaignStrategyRecord": {
+      "title": "Campaign Studio Strategy",
+      "description": "AI-generated 10-section advertising strategy stored for a campaign",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "campaignId": { "type": "string", "maxLength": 128 },
+        "platforms": { "type": "array" },
+        "objective": { "type": "string", "maxLength": 80 },
+        "strategy": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "campaignId", "strategy", "createdAt", "updatedAt"]
+    },
+    "CampaignAudienceRecord": {
+      "title": "Campaign Audience Targeting",
+      "description": "Platform targeting configuration and compliance notes for a campaign",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "campaignId": { "type": "string", "maxLength": 128 },
+        "mode": { "type": "string", "enum": ["ai", "manual"] },
+        "targeting": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "campaignId", "mode", "targeting", "createdAt", "updatedAt"]
+    },
+    "CampaignAdCopyRecord": {
+      "title": "Campaign Ad Copy Variation",
+      "description": "Platform-adapted ad copy variation across Facebook, Instagram, and X",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "campaignId": { "type": "string", "maxLength": 128 },
+        "platform": { "type": "string", "enum": ["facebook", "instagram", "x"] },
+        "angle": { "type": "string", "maxLength": 80 },
+        "headline": { "type": "string", "maxLength": 300 },
+        "primaryText": { "type": "string", "maxLength": 3000 },
+        "cta": { "type": "string", "maxLength": 80 },
+        "isFavorite": { "type": "boolean" },
+        "variation": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "campaignId", "platform", "angle", "headline", "primaryText", "createdAt", "updatedAt"]
+    },
+    "CampaignCreativeRecord": {
+      "title": "Campaign Ad Creative",
+      "description": "Placement-ready ad creative specification and canvas metadata",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "campaignId": { "type": "string", "maxLength": 128 },
+        "platform": { "type": "string", "enum": ["facebook", "instagram", "x"] },
+        "placement": { "type": "string", "maxLength": 120 },
+        "aspectRatio": { "type": "string", "maxLength": 24 },
+        "creative": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "campaignId", "platform", "placement", "creative", "createdAt", "updatedAt"]
+    },
+    "CampaignTemplateRecord": {
+      "title": "User Campaign Template",
+      "description": "User-saved reusable advertising campaign template",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 80 },
+        "objective": { "type": "string", "maxLength": 80 },
+        "template": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "name", "category", "objective", "template", "createdAt", "updatedAt"]
+    },
+    "CampaignCalendarRecord": {
+      "title": "Campaign Calendar Entry",
+      "description": "Manual campaign schedule item, prep task, creative deadline, or launch milestone",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "campaignId": { "type": "string", "maxLength": 128 },
+        "campaignName": { "type": "string", "maxLength": 180 },
+        "title": { "type": "string", "maxLength": 200 },
+        "date": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "entryType": { "type": "string", "enum": ["campaign_run", "prep_task", "creative_deadline", "launch_milestone"] },
+        "platforms": { "type": "array" },
+        "completed": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "date", "entryType", "completed", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -899,6 +1011,30 @@
     "/domain_bindings/{bindingId}": {
       "schema": "DomainBinding",
       "description": "Owner-managed subdomain and custom domain DNS verification records"
+    },
+    "/campaign_strategies/{strategyId}": {
+      "schema": "CampaignStrategyRecord",
+      "description": "Saved 10-section AI campaign strategies per campaign"
+    },
+    "/campaign_audiences/{audienceId}": {
+      "schema": "CampaignAudienceRecord",
+      "description": "Saved campaign audience targeting configurations and compliance notes"
+    },
+    "/campaign_ad_copies/{copyId}": {
+      "schema": "CampaignAdCopyRecord",
+      "description": "Saved platform-adapted ad copy variations and favorites"
+    },
+    "/campaign_creatives/{creativeId}": {
+      "schema": "CampaignCreativeRecord",
+      "description": "Saved ad creative specifications for Facebook, Instagram, and X"
+    },
+    "/campaign_templates/{templateId}": {
+      "schema": "CampaignTemplateRecord",
+      "description": "User-saved reusable advertising campaign templates"
+    },
+    "/campaign_calendar/{eventId}": {
+      "schema": "CampaignCalendarRecord",
+      "description": "Manual campaign planning calendar entries, prep tasks, and milestones"
     }
   }
 }

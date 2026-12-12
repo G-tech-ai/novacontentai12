@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
 import { Logo } from '../components/ui/Logo';
@@ -268,6 +268,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [brandPreviewPalette, setBrandPreviewPalette] = useState<'sunset' | 'obsidian' | 'cobalt'>('sunset');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
+  useEffect(() => {
+    const scriptId = 'appsumo-embed-script';
+    const existing = document.getElementById(scriptId);
+    if (existing) {
+      existing.remove();
+    }
+    const script = document.createElement('script');
+    script.id = scriptId;
+    script.async = true;
+    script.src = 'https://appsumo.com/api/v2/embeds/v1/embed.js';
+    document.body.appendChild(script);
+    return () => {
+      script.remove();
+    };
+  }, []);
+
   const scrollToSection = (id: string) => {
     setMobileMenuOpen(false);
     const el = document.getElementById(id);
@@ -343,6 +359,36 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   return (
     <div className="min-h-screen bg-[#F8F7F4] text-[#17191D] font-['Plus_Jakarta_Sans',sans-serif] selection:bg-[#FF9B35]/20 selection:text-[#17191D]">
+      {/* AppSumo deal bar: it updates by itself and hides when the deal ends */}
+      <div
+        data-appsumo-embed="bar"
+        data-slug="novacontentai"
+        data-ref="b6becfc43ee438ea"
+        data-theme="match"
+        style={{ height: '44px', overflow: 'hidden' }}
+        className="border-b border-[#E8E4DC]/80 bg-[#F8F7F4] text-[#17191D] text-xs sm:text-sm font-medium"
+      >
+        <a
+          href="https://appsumo.com/pl/11tKkpQFE0G/"
+          rel="sponsored noopener"
+          target="_top"
+          className="truncate"
+          style={{
+            display: 'block',
+            height: '44px',
+            lineHeight: '44px',
+            padding: '0 16px',
+            textAlign: 'center',
+            color: 'inherit',
+            font: 'inherit',
+            textDecoration: 'underline',
+          }}
+        >
+          <span>Your entire online business, from one idea</span>{' '}
+          <span>Get lifetime access</span>
+        </a>
+      </div>
+
       {/* FLOATING MINIMAL NAVIGATION BAR */}
       <header className="sticky top-0 z-50 bg-[#F8F7F4]/90 backdrop-blur-md border-b border-[#E8E4DC]/80">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 h-18 flex items-center justify-between gap-6">

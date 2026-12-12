@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { GoogleGenAI, Type } from "@google/genai";
 import { requireAuth } from "../middleware/authMiddleware";
+import { generateOpenAIJson, hasOpenAIApiKey, mapOpenAIErrorStatus } from "../services/openaiClient";
 
 const PA_TEXT_MODEL = "gemini-4-hydrogen";
 
@@ -131,7 +132,7 @@ function isUsableGeminiApiKey(raw: string): boolean {
   return true;
 }
 
-function resolveGeminiClient(): GoogleGenAI {
+function tryResolveGeminiClient(): GoogleGenAI | null {
   const candidates = [
     process.env.GEMINI_API_KEY,
     process.env.GOOGLE_API_KEY,
@@ -142,11 +143,7 @@ function resolveGeminiClient(): GoogleGenAI {
 
   const apiKey = candidates.find(isUsableGeminiApiKey) || "";
   if (!apiKey) {
-    const err = new Error(
-      "GEMINI_API_KEY is missing or still set to a placeholder. Please select or add a valid GEMINI_API_KEY in Settings > Secrets."
-    );
-    (err as any).statusCode = 503;
-    throw err;
+    return null;
   }
   return new GoogleGenAI({
     apiKey,
@@ -156,6 +153,68 @@ function resolveGeminiClient(): GoogleGenAI {
       }
     }
   });
+}
+
+function ensurePageArchitectProvider(): GoogleGenAI | null {
+  const gemini = tryResolveGeminiClient();
+  if (!gemini && !hasOpenAIApiKey()) {
+    const err = new Error(
+      "No active AI provider key is configured on the server. Please configure GEMINI_API_KEY or OPENAI_API_KEY in Settings > Secrets."
+    );
+    (err as any).statusCode = 500;
+    throw err;
+  }
+  return gemini;
+}
+
+async function generatePageArchitectJsonWithFallback<T = any>(params: {
+  gemini: GoogleGenAI | null;
+  systemInstruction: string;
+  prompt: string;
+  responseSchema: Record<string, unknown>;
+  schemaHint: string;
+  actionLabel: string;
+}): Promise<{ data: T; model: string }> {
+  if (params.gemini) {
+    try {
+      const response = await params.gemini.models.generateContent({
+        model: PA_TEXT_MODEL,
+        contents: params.prompt,
+        config: {
+          systemInstruction: params.systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema: params.responseSchema as any
+        }
+      });
+      const rawText = (response.text || "").trim();
+      if (rawText) {
+        return { data: parseAiJsonResponse<T>(rawText), model: PA_TEXT_MODEL };
+      }
+      if (!hasOpenAIApiKey()) {
+        const emptyErr = new Error("AI returned an empty response. Please retry.");
+        (emptyErr as any).statusCode = 422;
+        throw emptyErr;
+      }
+    } catch (geminiErr) {
+      if (!hasOpenAIApiKey()) {
+        throw geminiErr;
+      }
+      console.warn(
+        `[PAGE ARCHITECT] Gemini ${params.actionLabel} fallback -> OpenAI:`,
+        geminiErr instanceof Error ? geminiErr.message : String(geminiErr)
+      );
+    }
+  }
+
+  const openAiPrompt = `${params.prompt}\n\n${params.schemaHint}`;
+  const data = await generateOpenAIJson<T>({
+    systemInstruction: params.systemInstruction,
+    prompt: openAiPrompt,
+    model: "gpt-4o-mini",
+    temperature: 0.65,
+    maxTokens: 4096
+  });
+  return { data, model: "gpt-4o-mini" };
 }
 
 function buildContextPromptBlock(
@@ -323,7 +382,7 @@ export function createPageArchitectRouter(deps: PageArchitectRouterDeps) {
         });
       }
 
-      const ai = resolveGeminiClient();
+      const ai = ensurePageArchitectProvider();
       const { context, page, allPages, existingSections, creativeBrief } = parsed.data;
 
       const unlockedSections = page.plannedSections.map((secType, idx) => {
@@ -362,72 +421,61 @@ export function createPageArchitectRouter(deps: PageArchitectRouterDeps) {
         .filter(Boolean)
         .join("\n");
 
-      const response = await ai.models.generateContent({
-        model: PA_TEXT_MODEL,
-        contents: prompt,
-        config: {
-          systemInstruction: SECTION_COPY_SYSTEM_RULES,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              seoTitle: { type: Type.STRING },
-              seoDescription: { type: Type.STRING },
-              sections: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    index: { type: Type.INTEGER },
-                    type: { type: Type.STRING },
-                    badge: { type: Type.STRING },
-                    headline: { type: Type.STRING },
-                    subheadline: { type: Type.STRING },
-                    primaryCtaText: { type: Type.STRING },
-                    secondaryCtaText: { type: Type.STRING },
-                    guaranteeText: { type: Type.STRING },
-                    visualTag: { type: Type.STRING },
-                    proofMetric: { type: Type.STRING },
-                    navLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    footerLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+      const { data: generated, model: usedModel } = await generatePageArchitectJsonWithFallback<any>({
+        gemini: ai,
+        systemInstruction: SECTION_COPY_SYSTEM_RULES,
+        prompt,
+        actionLabel: "generate-page",
+        schemaHint: `Return ONLY valid JSON: { "seoTitle": "string", "seoDescription": "string", "sections": [{ "index": 0, "type": "string", "badge": "string", "headline": "string", "subheadline": "string", "primaryCtaText": "string", "secondaryCtaText": "string", "guaranteeText": "string", "visualTag": "string", "proofMetric": "string", "navLinks": ["string"], "footerLinks": ["string"], "items": [{ "title": "string", "description": "string", "badge": "string", "price": "string" }] }] }`,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            seoTitle: { type: Type.STRING },
+            seoDescription: { type: Type.STRING },
+            sections: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  index: { type: Type.INTEGER },
+                  type: { type: Type.STRING },
+                  badge: { type: Type.STRING },
+                  headline: { type: Type.STRING },
+                  subheadline: { type: Type.STRING },
+                  primaryCtaText: { type: Type.STRING },
+                  secondaryCtaText: { type: Type.STRING },
+                  guaranteeText: { type: Type.STRING },
+                  visualTag: { type: Type.STRING },
+                  proofMetric: { type: Type.STRING },
+                  navLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  footerLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  items: {
+                    type: Type.ARRAY,
                     items: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          title: { type: Type.STRING },
-                          description: { type: Type.STRING },
-                          badge: { type: Type.STRING },
-                          price: { type: Type.STRING }
-                        },
-                        required: ["title", "description"]
-                      }
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        description: { type: Type.STRING },
+                        badge: { type: Type.STRING },
+                        price: { type: Type.STRING }
+                      },
+                      required: ["title", "description"]
                     }
-                  },
-                  required: ["index", "type", "headline"]
-                }
+                  }
+                },
+                required: ["index", "type", "headline"]
               }
-            },
-            required: ["seoTitle", "seoDescription", "sections"]
-          }
+            }
+          },
+          required: ["seoTitle", "seoDescription", "sections"]
         }
       });
 
-      const rawText = (response.text || "").trim();
-      if (!rawText) {
-        return res.status(422).json({
-          success: false,
-          error: "AI_EMPTY_RESPONSE",
-          message: "Gemini returned an empty response. Please retry."
-        });
-      }
-
-      const generated = parseAiJsonResponse(rawText);
       if (!Array.isArray(generated?.sections) || generated.sections.length === 0) {
         return res.status(422).json({
           success: false,
           error: "AI_INVALID_SCHEMA",
-          message: "Gemini response did not include generated sections."
+          message: "AI response did not include generated sections."
         });
       }
 
@@ -444,10 +492,12 @@ export function createPageArchitectRouter(deps: PageArchitectRouterDeps) {
         seoDescription: String(generated.seoDescription || page.goal || context.valueProposition).slice(0, 240),
         sections: generated.sections,
         remainingCredits: deduction.remaining,
-        model: PA_TEXT_MODEL
+        model: usedModel
       });
     } catch (err) {
-      const mapped = mapGeminiErrorStatus(err);
+      const mapped = hasOpenAIApiKey() && !tryResolveGeminiClient()
+        ? mapOpenAIErrorStatus(err, "PAGE ARCHITECT OPENAI")
+        : mapGeminiErrorStatus(err);
       return res.status(mapped.status).json({
         success: false,
         error: mapped.code,
@@ -485,7 +535,7 @@ export function createPageArchitectRouter(deps: PageArchitectRouterDeps) {
         });
       }
 
-      const ai = resolveGeminiClient();
+      const ai = ensurePageArchitectProvider();
       const { context, page, section, prompt: instruction } = parsed.data;
 
       const userPrompt = [
@@ -510,55 +560,44 @@ export function createPageArchitectRouter(deps: PageArchitectRouterDeps) {
         `\nRewrite ONLY the copy fields appropriate for section type "${section.type}" while applying the user's instruction directly.`
       ].join("\n");
 
-      const response = await ai.models.generateContent({
-        model: PA_TEXT_MODEL,
-        contents: userPrompt,
-        config: {
-          systemInstruction: SECTION_COPY_SYSTEM_RULES,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              badge: { type: Type.STRING },
-              headline: { type: Type.STRING },
-              subheadline: { type: Type.STRING },
-              primaryCtaText: { type: Type.STRING },
-              secondaryCtaText: { type: Type.STRING },
-              guaranteeText: { type: Type.STRING },
-              visualTag: { type: Type.STRING },
-              proofMetric: { type: Type.STRING },
-              navLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
-              footerLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+      const { data: patch, model: usedModel } = await generatePageArchitectJsonWithFallback<any>({
+        gemini: ai,
+        systemInstruction: SECTION_COPY_SYSTEM_RULES,
+        prompt: userPrompt,
+        actionLabel: "regenerate-block",
+        schemaHint: `Return ONLY valid JSON: { "badge": "string", "headline": "string", "subheadline": "string", "primaryCtaText": "string", "secondaryCtaText": "string", "guaranteeText": "string", "visualTag": "string", "proofMetric": "string", "navLinks": ["string"], "footerLinks": ["string"], "items": [{ "title": "string", "description": "string", "badge": "string", "price": "string" }], "rationale": "string" }`,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            badge: { type: Type.STRING },
+            headline: { type: Type.STRING },
+            subheadline: { type: Type.STRING },
+            primaryCtaText: { type: Type.STRING },
+            secondaryCtaText: { type: Type.STRING },
+            guaranteeText: { type: Type.STRING },
+            visualTag: { type: Type.STRING },
+            proofMetric: { type: Type.STRING },
+            navLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+            footerLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+            items: {
+              type: Type.ARRAY,
               items: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: { type: Type.STRING },
-                    description: { type: Type.STRING },
-                    badge: { type: Type.STRING },
-                    price: { type: Type.STRING }
-                  },
-                  required: ["title", "description"]
-                }
-              },
-              rationale: { type: Type.STRING }
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  description: { type: Type.STRING },
+                  badge: { type: Type.STRING },
+                  price: { type: Type.STRING }
+                },
+                required: ["title", "description"]
+              }
             },
-            required: ["headline", "rationale"]
-          }
+            rationale: { type: Type.STRING }
+          },
+          required: ["headline", "rationale"]
         }
       });
 
-      const rawText = (response.text || "").trim();
-      if (!rawText) {
-        return res.status(422).json({
-          success: false,
-          error: "AI_EMPTY_RESPONSE",
-          message: "Gemini returned an empty response for block rewrite."
-        });
-      }
-
-      const patch = parseAiJsonResponse(rawText);
       const deduction = await deps.performCreditDeduction(uid, cost, {
         endpoint: "/api/page-architect/regenerate-block",
         action: "page_architect_ai_edit"
@@ -570,10 +609,12 @@ export function createPageArchitectRouter(deps: PageArchitectRouterDeps) {
         success: true,
         patch,
         remainingCredits: deduction.remaining,
-        model: PA_TEXT_MODEL
+        model: usedModel
       });
     } catch (err) {
-      const mapped = mapGeminiErrorStatus(err);
+      const mapped = hasOpenAIApiKey() && !tryResolveGeminiClient()
+        ? mapOpenAIErrorStatus(err, "PAGE ARCHITECT BLOCK OPENAI")
+        : mapGeminiErrorStatus(err);
       return res.status(mapped.status).json({
         success: false,
         error: mapped.code,
@@ -611,7 +652,7 @@ export function createPageArchitectRouter(deps: PageArchitectRouterDeps) {
         });
       }
 
-      const ai = resolveGeminiClient();
+      const ai = ensurePageArchitectProvider();
       const { context, page, section, message, history } = parsed.data;
 
       const conversationText = history
@@ -646,57 +687,46 @@ export function createPageArchitectRouter(deps: PageArchitectRouterDeps) {
         .filter(Boolean)
         .join("\n");
 
-      const response = await ai.models.generateContent({
-        model: PA_TEXT_MODEL,
-        contents: prompt,
-        config: {
-          systemInstruction: SECTION_COPY_SYSTEM_RULES,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              assistantReply: { type: Type.STRING },
-              shouldApplyPatch: { type: Type.BOOLEAN },
-              patch: {
-                type: Type.OBJECT,
-                properties: {
-                  badge: { type: Type.STRING },
-                  headline: { type: Type.STRING },
-                  subheadline: { type: Type.STRING },
-                  primaryCtaText: { type: Type.STRING },
-                  secondaryCtaText: { type: Type.STRING },
-                  guaranteeText: { type: Type.STRING },
+      const { data: result, model: usedModel } = await generatePageArchitectJsonWithFallback<any>({
+        gemini: ai,
+        systemInstruction: SECTION_COPY_SYSTEM_RULES,
+        prompt,
+        actionLabel: "chat",
+        schemaHint: `Return ONLY valid JSON: { "assistantReply": "string", "shouldApplyPatch": true, "patch": { "badge": "string", "headline": "string", "subheadline": "string", "primaryCtaText": "string", "secondaryCtaText": "string", "guaranteeText": "string", "items": [{ "title": "string", "description": "string", "badge": "string", "price": "string" }] } }`,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            assistantReply: { type: Type.STRING },
+            shouldApplyPatch: { type: Type.BOOLEAN },
+            patch: {
+              type: Type.OBJECT,
+              properties: {
+                badge: { type: Type.STRING },
+                headline: { type: Type.STRING },
+                subheadline: { type: Type.STRING },
+                primaryCtaText: { type: Type.STRING },
+                secondaryCtaText: { type: Type.STRING },
+                guaranteeText: { type: Type.STRING },
+                items: {
+                  type: Type.ARRAY,
                   items: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        title: { type: Type.STRING },
-                        description: { type: Type.STRING },
-                        badge: { type: Type.STRING },
-                        price: { type: Type.STRING }
-                      },
-                      required: ["title", "description"]
-                    }
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      description: { type: Type.STRING },
+                      badge: { type: Type.STRING },
+                      price: { type: Type.STRING }
+                    },
+                    required: ["title", "description"]
                   }
                 }
               }
-            },
-            required: ["assistantReply", "shouldApplyPatch"]
-          }
+            }
+          },
+          required: ["assistantReply", "shouldApplyPatch"]
         }
       });
 
-      const rawText = (response.text || "").trim();
-      if (!rawText) {
-        return res.status(422).json({
-          success: false,
-          error: "AI_EMPTY_RESPONSE",
-          message: "Gemini returned an empty response."
-        });
-      }
-
-      const result = parseAiJsonResponse(rawText);
       const deduction = await deps.performCreditDeduction(uid, cost, {
         endpoint: "/api/page-architect/chat",
         action: "page_architect_chat"
@@ -710,10 +740,12 @@ export function createPageArchitectRouter(deps: PageArchitectRouterDeps) {
         shouldApplyPatch: Boolean(result.shouldApplyPatch && result.patch),
         patch: result.shouldApplyPatch ? result.patch : null,
         remainingCredits: deduction.remaining,
-        model: PA_TEXT_MODEL
+        model: usedModel
       });
     } catch (err) {
-      const mapped = mapGeminiErrorStatus(err);
+      const mapped = hasOpenAIApiKey() && !tryResolveGeminiClient()
+        ? mapOpenAIErrorStatus(err, "PAGE ARCHITECT CHAT OPENAI")
+        : mapGeminiErrorStatus(err);
       return res.status(mapped.status).json({
         success: false,
         error: mapped.code,

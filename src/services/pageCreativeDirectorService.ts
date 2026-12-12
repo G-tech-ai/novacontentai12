@@ -1202,6 +1202,36 @@ export const FUNNEL_BLUEPRINT_PRESETS: FunnelBlueprintPresetMeta[] = [
     description: 'Authority Page -> Qualification Opt-In -> Audit Confirmation',
     stepCount: 3,
   },
+  {
+    id: 'lead_diagnostic_scorecard',
+    label: 'Diagnostic Scorecard & Audit Funnel',
+    description: 'Diagnostic -> Scorecard Opt-In -> Fast-Track Audit -> Report Ready',
+    stepCount: 4,
+  },
+  {
+    id: 'tripwire_bundle_bridge',
+    label: 'Tripwire Starter Kit & OTO Funnel',
+    description: 'Free Kit -> Starter Offer -> Checkout -> Pro Upsell -> Kit Vault',
+    stepCount: 5,
+  },
+  {
+    id: 'challenge_sprint_funnel',
+    label: '5-Day Live Challenge & VIP Pass',
+    description: 'Sprint Reg -> VIP Upgrade -> Replay Vault -> Cohort Checkout',
+    stepCount: 4,
+  },
+  {
+    id: 'b2b_case_study_booking',
+    label: 'B2B Case Study & Strategy Call',
+    description: 'Proof Landing -> 12-Min Case Study -> Call Apply -> Call Confirmed',
+    stepCount: 4,
+  },
+  {
+    id: 'newsletter_playbook_monetizer',
+    label: 'Newsletter Playbook & Membership',
+    description: 'Playbook Opt-In -> Welcome Offer -> Membership Checkout -> Issue Vault',
+    stepCount: 4,
+  },
 ];
 
 export function sanitizeExternalUrl(raw?: string): string {
@@ -1514,6 +1544,225 @@ export function buildFunnelPlanFromPreset(
     ];
   }
 
+  if (presetId === 'lead_diagnostic_scorecard') {
+    return [
+      {
+        id: 'diagnostic',
+        name: 'Diagnostic Benchmark',
+        slug: '/',
+        type: 'landing',
+        isPrimary: true,
+        goal: `Diagnose ${ctx.targetAudience} bottlenecks and prime demand for ${ctx.coreOffer}.`,
+        summary: 'Benchmark hero, bottleneck showcase, scorecard pillars, proof, FAQ.',
+        plannedSections: ['navbar', 'hero', 'showcase', 'amenities', 'testimonials', 'faq', 'cta', 'footer'],
+      },
+      {
+        id: 'scorecard',
+        name: 'Scorecard Request',
+        slug: '/scorecard',
+        type: 'optin',
+        goal: `Capture qualified ${ctx.targetAudience} emails to deliver custom diagnostic results.`,
+        summary: 'Scorecard opt-in form, verified client impact, FAQ footer.',
+        plannedSections: ['navbar', 'optin_form', 'testimonials', 'footer'],
+      },
+      {
+        id: 'audit-fast-track',
+        name: 'Fast-Track Audit Offer',
+        slug: '/audit-fast-track',
+        type: 'checkout',
+        goal: `Convert scorecard leads into a paid ${ctx.coreOffer} implementation audit (${ctx.pricePoint}).`,
+        summary: 'Audit deliverables stack, express checkout form, guarantee FAQ.',
+        plannedSections: ['navbar', 'product_offer', 'checkout_form', 'faq', 'footer'],
+      },
+      {
+        id: 'report-ready',
+        name: 'Report & Action Vault',
+        slug: '/report-ready',
+        type: 'thank_you',
+        goal: 'Deliver diagnostic report access and outline immediate remediation actions.',
+        summary: 'Report ready hero, Day-1 execution steps, brand footer.',
+        plannedSections: ['navbar', 'hero', 'amenities', 'footer'],
+      },
+    ];
+  }
+
+  if (presetId === 'tripwire_bundle_bridge') {
+    return [
+      {
+        id: 'free-kit',
+        name: 'Free Starter Kit Opt-In',
+        slug: '/',
+        type: 'optin',
+        isPrimary: true,
+        goal: `Build buyer list with a zero-friction starter resource for ${ctx.targetAudience}.`,
+        summary: 'Starter kit hero hook, squeeze form, pain-to-outcome preview, FAQ.',
+        plannedSections: ['navbar', 'hero', 'optin_form', 'showcase', 'faq', 'footer'],
+      },
+      {
+        id: 'starter-kit',
+        name: 'Tripwire Starter Offer',
+        slug: '/starter-kit',
+        type: 'product_sales',
+        goal: `Convert new subscribers on the thank-you bridge into ${ctx.coreOffer} (${ctx.pricePoint}).`,
+        summary: 'Self-liquidating product stack, verified outcomes, direct purchase CTA.',
+        plannedSections: ['navbar', 'product_offer', 'testimonials', 'cta', 'footer'],
+      },
+      {
+        id: 'checkout',
+        name: 'Express Kit Checkout',
+        slug: '/checkout',
+        type: 'checkout',
+        goal: `Process fast starter-kit orders via card, Paystack, PayPal, or custom URL.`,
+        summary: 'SSL checkout form, order summary, guarantee FAQ.',
+        plannedSections: ['navbar', 'checkout_form', 'faq', 'footer'],
+      },
+      {
+        id: 'vip-bundle',
+        name: 'One-Click Pro Bundle OTO',
+        slug: '/vip-bundle',
+        type: 'upsell',
+        goal: 'Maximize average order value with an immediate Pro template & implementation bundle.',
+        summary: 'Session-only Pro upgrade offer, bundle breakdown grid, decline route.',
+        plannedSections: ['navbar', 'upsell_offer', 'amenities', 'footer'],
+      },
+      {
+        id: 'kit-access',
+        name: 'Starter Kit Delivery Vault',
+        slug: '/kit-access',
+        type: 'thank_you',
+        goal: 'Deliver unlocked kits and guide first-hour deployment.',
+        summary: 'Access confirmation hero, onboarding steps, footer.',
+        plannedSections: ['navbar', 'hero', 'amenities', 'footer'],
+      },
+    ];
+  }
+
+  if (presetId === 'challenge_sprint_funnel') {
+    return [
+      {
+        id: 'register',
+        name: '5-Day Sprint Registration',
+        slug: '/',
+        type: 'webinar_registration',
+        isPrimary: true,
+        goal: `Enroll ${ctx.targetAudience} into the 5-day ${ctx.businessName} live implementation sprint.`,
+        summary: 'Sprint registration hero, 5-day curriculum pillars, outcomes, proof, FAQ.',
+        plannedSections: ['navbar', 'webinar_registration', 'amenities', 'showcase', 'testimonials', 'faq', 'footer'],
+      },
+      {
+        id: 'vip-upgrade',
+        name: 'VIP Backstage Pass OTO',
+        slug: '/vip-upgrade',
+        type: 'upsell',
+        goal: 'Monetize sprint registrations immediately with VIP Q&A, recordings, and workbooks.',
+        summary: 'Instant VIP upgrade offer, social proof, accept/skip routes.',
+        plannedSections: ['navbar', 'upsell_offer', 'testimonials', 'footer'],
+      },
+      {
+        id: 'replay-vault',
+        name: 'Sprint Replay Hub',
+        slug: '/replay-vault',
+        type: 'webinar_replay',
+        goal: `Provide timestamped daily sprint replays bridging directly into ${ctx.coreOffer}.`,
+        summary: 'Replay theater, flagship offer stack, conversion CTA banner.',
+        plannedSections: ['navbar', 'webinar_replay', 'product_offer', 'cta', 'footer'],
+      },
+      {
+        id: 'vip-checkout',
+        name: 'Sprint VIP & Cohort Checkout',
+        slug: '/vip-checkout',
+        type: 'checkout',
+        goal: `Finalize VIP pass or full cohort enrollment (${ctx.pricePoint}).`,
+        summary: 'Checkout form, risk-free guarantee FAQ, footer.',
+        plannedSections: ['navbar', 'checkout_form', 'faq', 'footer'],
+      },
+    ];
+  }
+
+  if (presetId === 'b2b_case_study_booking') {
+    return [
+      {
+        id: 'home',
+        name: 'B2B Proof & Authority',
+        slug: '/',
+        type: 'landing',
+        isPrimary: true,
+        goal: `Lead with measurable client outcomes for ${ctx.targetAudience} and drive case-study views.`,
+        summary: 'Executive hero, verified client proof right up front, system showcase, deliverables.',
+        plannedSections: ['navbar', 'hero', 'testimonials', 'showcase', 'amenities', 'cta', 'footer'],
+      },
+      {
+        id: 'case-study',
+        name: '12-Min Case Study Briefing',
+        slug: '/case-study',
+        type: 'webinar_replay',
+        goal: `Walk decision-makers through the exact ${ctx.coreOffer} architecture before applying.`,
+        summary: 'Case-study video theater, mechanism breakdown, call application CTA.',
+        plannedSections: ['navbar', 'webinar_replay', 'showcase', 'cta', 'footer'],
+      },
+      {
+        id: 'apply',
+        name: 'Strategy Call Application',
+        slug: '/apply',
+        type: 'optin',
+        goal: `Qualify executive buyers before booking a strategy session for ${ctx.coreOffer}.`,
+        summary: 'Application form, common buyer questions, footer.',
+        plannedSections: ['navbar', 'optin_form', 'faq', 'footer'],
+      },
+      {
+        id: 'call-confirmed',
+        name: 'Strategy Call Confirmed',
+        slug: '/call-confirmed',
+        type: 'webinar_confirmation',
+        goal: 'Confirm call slot with calendar invite and pre-call audit checklist.',
+        summary: 'Confirmed calendar pass, pre-call preparation steps, footer.',
+        plannedSections: ['navbar', 'webinar_confirmation', 'amenities', 'footer'],
+      },
+    ];
+  }
+
+  if (presetId === 'newsletter_playbook_monetizer') {
+    return [
+      {
+        id: 'home',
+        name: 'Playbook Newsletter Opt-In',
+        slug: '/',
+        type: 'optin',
+        isPrimary: true,
+        goal: `Grow owned subscriber audience among ${ctx.targetAudience} with Issue #1 playbook access.`,
+        summary: 'Publication hero, subscriber opt-in card, issue deliverables, reader proof.',
+        plannedSections: ['navbar', 'hero', 'optin_form', 'amenities', 'testimonials', 'footer'],
+      },
+      {
+        id: 'welcome-offer',
+        name: 'Subscriber Welcome Offer',
+        slug: '/welcome-offer',
+        type: 'product_sales',
+        goal: `Convert brand-new subscribers into paid ${ctx.coreOffer} members (${ctx.pricePoint}).`,
+        summary: 'Pro membership offer stack, archive preview, membership FAQ.',
+        plannedSections: ['navbar', 'product_offer', 'showcase', 'faq', 'footer'],
+      },
+      {
+        id: 'join',
+        name: 'Pro Membership Checkout',
+        slug: '/join',
+        type: 'checkout',
+        goal: `Complete paid newsletter & playbook membership checkout (${ctx.pricePoint}).`,
+        summary: 'Checkout form, guarantee FAQ, footer.',
+        plannedSections: ['navbar', 'checkout_form', 'faq', 'footer'],
+      },
+      {
+        id: 'vault',
+        name: 'Issue #1 & Archive Vault',
+        slug: '/vault',
+        type: 'thank_you',
+        goal: 'Deliver Issue #1, full playbook archive, and Day-1 reading guide.',
+        summary: 'Welcome vault hero, reading checklist, publication footer.',
+        plannedSections: ['navbar', 'hero', 'amenities', 'footer'],
+      },
+    ];
+  }
+
   return createDefaultFunnelPlan(ctx);
 }
 
@@ -1628,20 +1877,73 @@ function serializeContextForServer(ctx: CreativeDirectorContext) {
   };
 }
 
+async function waitForPageArchitectBackendReady(maxWaitMs = 15000): Promise<'ready' | 'auth_redirect' | 'timeout'> {
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    try {
+      const healthRes = await fetch('/api/health', {
+        method: 'GET',
+        cache: 'no-store',
+        redirect: 'manual',
+      });
+      if (healthRes.type === 'opaqueredirect' || (healthRes.status >= 300 && healthRes.status < 400)) {
+        return 'auth_redirect';
+      }
+      const ct = (healthRes.headers.get('content-type') || '').toLowerCase();
+      if (healthRes.ok && ct.includes('application/json')) {
+        const body = await healthRes.json().catch(() => null);
+        if (body?.status === 'ok') return 'ready';
+      } else {
+        const txt = await healthRes.text().catch(() => '');
+        if (/cookie check|__cookie_check|applet-auth-bridge|__aistudio_auth|_aistudio-iframe\.js|accounts\.google\.com|<title>\s*302 Found/i.test(txt)) {
+          return 'auth_redirect';
+        }
+      }
+    } catch {
+      // Backend still restarting
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+  }
+  return 'timeout';
+}
+
 async function postPageArchitectJson<T extends Record<string, any>>(
   endpoint: string,
   payload: unknown,
   fallbackError: string
 ): Promise<T> {
-  const headers = await getAuthorizedJsonHeaders();
   const maxAttempts = 2;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    });
+    const headers = await getAuthorizedJsonHeaders();
+    let res: Response;
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        redirect: 'manual',
+        headers,
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      if (attempt < maxAttempts) {
+        const ready = await waitForPageArchitectBackendReady(15000);
+        if (ready === 'auth_redirect') {
+          throw new Error(
+            'Your preview session expired or blocked cookies. Please reload this browser tab and try again.'
+          );
+        }
+        if (ready === 'ready') continue;
+      }
+      throw new Error(
+        'Could not reach the server. Please check your connection or reload the page and try again.'
+      );
+    }
+
+    if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+      throw new Error(
+        'Your preview session expired or blocked cookies. Please reload this browser tab and try again.'
+      );
+    }
 
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     const rawText = await res.text();
@@ -1652,13 +1954,28 @@ async function postPageArchitectJson<T extends Record<string, any>>(
       trimmed.startsWith('<html') ||
       trimmed.startsWith('<');
 
-    if (looksLikeHtml) {
+    if (looksLikeHtml || res.status === 502 || res.status === 503 || res.status === 504) {
+      if (/cookie check|__cookie_check|applet-auth-bridge|__aistudio_auth|_aistudio-iframe\.js|accounts\.google\.com|<title>\s*302 Found/i.test(trimmed)) {
+        throw new Error(
+          'Your preview session expired or blocked cookies. Please reload this browser tab and try again.'
+        );
+      }
+      if (/<div\s+id=["']root["']\s*>/i.test(trimmed)) {
+        throw new Error(
+          'API route returned the app shell HTML instead of JSON. Please refresh the Dev preview or republish your Shared App URL.'
+        );
+      }
       if (attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, 1400));
-        continue;
+        const ready = await waitForPageArchitectBackendReady(15000);
+        if (ready === 'auth_redirect') {
+          throw new Error(
+            'Your preview session expired or blocked cookies. Please reload this browser tab and try again.'
+          );
+        }
+        if (ready === 'ready') continue;
       }
       throw new Error(
-        `Server was restarting or returned an HTML page instead of JSON (HTTP ${res.status}). Please retry in a few seconds.`
+        `The server is restarting or timed out (HTTP ${res.status}). Please wait a few seconds and try again.`
       );
     }
 

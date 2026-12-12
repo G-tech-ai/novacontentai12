@@ -211,7 +211,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         errMsg.includes('not configured') ||
         errMsg.includes('FIREBASE_SERVICE_ACCOUNT')
       ) {
-        res.status(503).json({
+        res.status(500).json({
           error: 'AUTH_SERVICE_UNAVAILABLE',
           message: 'Authentication service initialization failed.'
         });
@@ -259,7 +259,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         errMsg.includes('not configured') ||
         errMsg.includes('FIREBASE_SERVICE_ACCOUNT')
       ) {
-        res.status(503).json({
+        res.status(500).json({
           error: 'AUTH_SERVICE_UNAVAILABLE',
           message: 'Authentication service initialization failed.'
         });

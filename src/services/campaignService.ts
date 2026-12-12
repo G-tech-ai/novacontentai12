@@ -607,6 +607,19 @@ export async function saveCampaignToFirestore(campaign: Campaign): Promise<Campa
   const nowIso = new Date().toISOString();
   const safeId = sanitizeCampaignId(campaign.id);
 
+  const allowedStatuses = [
+    'draft',
+    'in_progress',
+    'ready',
+    'active',
+    'paused',
+    'archived',
+    'generating',
+    'ready_for_review',
+    'ready_for_launch',
+    'completed'
+  ];
+
   const normalized: Campaign = {
     ...campaign,
     id: safeId,
@@ -615,10 +628,8 @@ export async function saveCampaignToFirestore(campaign: Campaign): Promise<Campa
     name: String(campaign.name || campaign.brief?.campaignName || 'Untitled Campaign').slice(0, 180),
     objective: (campaign.objective || 'lead_generation') as CampaignObjective,
     funnelFramework: String(campaign.funnelFramework || 'lead_generation').slice(0, 80),
-    currentStage: Math.max(1, Math.min(8, Number(campaign.currentStage) || 1)),
-    status: ['draft', 'in_progress', 'ready', 'active', 'paused', 'archived'].includes(campaign.status)
-      ? campaign.status
-      : 'in_progress',
+    currentStage: Math.max(1, Math.min(10, Number(campaign.currentStage) || 1)),
+    status: allowedStatuses.includes(campaign.status) ? campaign.status : 'in_progress',
     updatedAt: nowIso
   };
 
@@ -651,14 +662,23 @@ export async function saveCampaignToFirestore(campaign: Campaign): Promise<Campa
     ...(normalized.customDomain ? { customDomain: String(normalized.customDomain).slice(0, 253) } : {}),
     ...(normalized.utmSlug ? { utmSlug: String(normalized.utmSlug).slice(0, 128) } : {}),
     currentStage: normalized.currentStage,
-    completedStages: (normalized.completedStages || [1]).slice(0, 12),
+    completedStages: (normalized.completedStages || [1]).slice(0, 14),
     status: normalized.status,
+    ...(normalized.studioStatus ? { studioStatus: normalized.studioStatus } : {}),
+    ...(typeof normalized.wizardStep === 'number'
+      ? { wizardStep: Math.max(1, Math.min(10, normalized.wizardStep)) }
+      : {}),
+    ...(Array.isArray(normalized.platforms) ? { platforms: normalized.platforms.slice(0, 5) } : {}),
+    ...(normalized.templateId ? { templateId: String(normalized.templateId).slice(0, 128) } : {}),
+    ...(normalized.startDate ? { startDate: String(normalized.startDate).slice(0, 32) } : {}),
+    ...(normalized.endDate ? { endDate: String(normalized.endDate).slice(0, 32) } : {}),
     brief: normalized.brief || {},
     strategy: normalized.strategy || {},
     copySuite: normalized.copySuite || {},
     creativeBriefs: (normalized.creativeBriefs || []).slice(0, 20),
     creatives: (normalized.creatives || []).slice(0, 24),
-    ...(normalized.destinationConfig ? { destinationConfig: normalized.destinationConfig } : {})
+    ...(normalized.destinationConfig ? { destinationConfig: normalized.destinationConfig } : {}),
+    ...(normalized.studioData ? { studioData: normalized.studioData } : {})
   });
 
   try {

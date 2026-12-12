@@ -18,7 +18,12 @@ export type AdStyleType =
   | 'split_editorial'
   | 'minimal_authority'
   | 'metric_proof_card'
-  | 'testimonial_spotlight';
+  | 'testimonial_spotlight'
+  | 'diagonal_offer_burst'
+  | 'comparison_before_after'
+  | 'editorial_magazine_cover'
+  | 'blueprint_3step_flow'
+  | 'browser_mockup_spotlight';
 export type CuratedPhotoCategory = 'saas' | 'agency' | 'ecommerce' | 'real_estate' | 'coaching';
 
 export interface AdStyleTemplateMeta {
@@ -52,6 +57,31 @@ export const AD_STYLE_TEMPLATES: AdStyleTemplateMeta[] = [
     id: 'testimonial_spotlight',
     label: 'Social Proof Spotlight',
     shortDesc: 'Quoted customer proof paired with framed media showcase',
+  },
+  {
+    id: 'diagonal_offer_burst',
+    label: 'Diagonal Offer Showcase',
+    shortDesc: 'Angled geometric split frame with bold offer ribbon & CTA bar',
+  },
+  {
+    id: 'comparison_before_after',
+    label: 'Before vs. After Contrast',
+    shortDesc: 'Side-by-side bottleneck vs. solution matrix with proof visual',
+  },
+  {
+    id: 'editorial_magazine_cover',
+    label: 'Editorial Magazine Cover',
+    shortDesc: 'Print masthead framing, hairline perimeter & inset studio photo',
+  },
+  {
+    id: 'blueprint_3step_flow',
+    label: '3-Step Mechanism Card',
+    shortDesc: 'Numbered 01-03 workflow blueprint with architectural grid',
+  },
+  {
+    id: 'browser_mockup_spotlight',
+    label: 'Product Frame Spotlight',
+    shortDesc: 'Sleek browser/device frame highlighting platform or offer media',
   },
 ];
 
@@ -410,6 +440,143 @@ export function buildDefaultConceptsFromContext(ctx: CreativeDirectorContext): C
       },
       createdAt: new Date().toISOString(),
     },
+    {
+      id: 'concept-6',
+      title: 'Diagonal Offer Showcase',
+      subtitle: 'High-contrast angled visual split engineered to stop feed scrolling',
+      format: '1:1',
+      formatLabel: AD_FORMAT_SPECS['1:1'].label,
+      styleType: 'diagonal_offer_burst',
+      eyebrow: `LIMITED LAUNCH · ${ctx.businessName.toUpperCase()}`,
+      headline: `${ctx.coreOffer} Ready Today`,
+      subheadline: `${ctx.valueProposition || ctx.positioning} Built specifically for ${ctx.targetAudience}.`,
+      proofPoints: (ctx.differentiators || []).slice(0, 3),
+      ctaText: ctx.primaryCta || 'Claim Offer Now',
+      badgeText: ctx.pricePoint || 'FAST DEPLOY',
+      bgImageUrl: pickPhotoForCategory(cat, ctx, 2),
+      scrimDarkness: 68,
+      photoCategory: cat,
+      primaryAdText: `Deploy ${ctx.coreOffer} with ${ctx.businessName} today (${ctx.pricePoint}). Backed by ${ctx.guarantee}.`,
+      utmCampaignSlug: `${slugBase}-diagonal-offer`,
+      palette: {
+        primary: '#EA580C',
+        accent,
+        bg: '#0B0F17',
+        text: '#FFFFFF',
+      },
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'concept-7',
+      title: 'Before vs. After Contrast',
+      subtitle: 'Two-column comparison pitting old friction against your modern workflow',
+      format: '4:5',
+      formatLabel: AD_FORMAT_SPECS['4:5'].label,
+      styleType: 'comparison_before_after',
+      eyebrow: `${ctx.industryNiche.toUpperCase()} COMPARISON`,
+      headline: `Stop Manual Guesswork. Switch to ${ctx.businessName}.`,
+      subheadline: ctx.painPoints[0] || `Manual fragmented processes cost teams pipeline every week.`,
+      proofPoints: [
+        ...(ctx.differentiators || []).slice(0, 2),
+        ctx.guarantee || 'Instant deployment with zero lock-in',
+      ].filter(Boolean),
+      ctaText: ctx.primaryCta || 'See the Difference',
+      badgeText: 'OLD WAY VS. NEW WAY',
+      bgImageUrl: pickPhotoForCategory(cat, ctx, 0),
+      scrimDarkness: 74,
+      photoCategory: cat,
+      primaryAdText: `Why ${ctx.targetAudience} leave manual spreadsheets behind for ${ctx.businessName}: ${ctx.valueProposition}`,
+      utmCampaignSlug: `${slugBase}-comparison`,
+      palette: {
+        primary: '#0284C7',
+        accent: '#10B981',
+        bg: '#0F172A',
+        text: '#FFFFFF',
+      },
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'concept-8',
+      title: 'Editorial Magazine Cover',
+      subtitle: 'Warm print-inspired editorial aesthetic crafted for authority positioning',
+      format: '4:5',
+      formatLabel: AD_FORMAT_SPECS['4:5'].label,
+      styleType: 'editorial_magazine_cover',
+      eyebrow: `EDITION NO. 01 · ${ctx.industryNiche.toUpperCase()}`,
+      headline: `The New Standard for ${ctx.targetAudience}`,
+      subheadline: ctx.positioning || `${ctx.businessName} delivers ${ctx.coreOffer} without agency friction.`,
+      proofPoints: (ctx.differentiators || []).slice(0, 2),
+      ctaText: ctx.primaryCta || 'Read Full Brief',
+      badgeText: ctx.pricePoint || 'FEATURED ISSUE',
+      bgImageUrl: pickPhotoForCategory(cat, ctx, 1),
+      scrimDarkness: 55,
+      photoCategory: cat,
+      primaryAdText: `Featured briefing: how ${ctx.targetAudience} deploy ${ctx.coreOffer} in days instead of quarters.`,
+      utmCampaignSlug: `${slugBase}-editorial-cover`,
+      palette: {
+        primary: '#047857',
+        accent: '#0F172A',
+        bg: '#FAF8F5',
+        text: '#0F172A',
+      },
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'concept-9',
+      title: '3-Step Mechanism Blueprint',
+      subtitle: 'Structured 01-03 execution card clarifying how buyers get outcomes fast',
+      format: '1:1',
+      formatLabel: AD_FORMAT_SPECS['1:1'].label,
+      styleType: 'blueprint_3step_flow',
+      eyebrow: `HOW ${ctx.businessName.toUpperCase()} WORKS`,
+      headline: `3 Steps From Bottleneck to ${ctx.coreOffer}`,
+      subheadline: `Designed specifically for ${ctx.targetAudience} who want predictable execution.`,
+      proofPoints: [
+        ctx.differentiators[0] || 'Audit core pipeline friction',
+        ctx.differentiators[1] || 'Deploy conversion-ready architecture',
+        ctx.differentiators[2] || 'Scale qualified demand predictably',
+      ],
+      ctaText: ctx.primaryCta || 'Start Step 01',
+      badgeText: '3-STEP SYSTEM',
+      bgImageUrl: pickPhotoForCategory(cat, ctx, 2),
+      scrimDarkness: 76,
+      photoCategory: cat,
+      primaryAdText: `See the exact 3-step blueprint behind ${ctx.businessName} and launch ${ctx.coreOffer} without technical overhead.`,
+      utmCampaignSlug: `${slugBase}-blueprint-flow`,
+      palette: {
+        primary: '#4F46E5',
+        accent: '#06B6D4',
+        bg: '#090D16',
+        text: '#FFFFFF',
+      },
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'concept-10',
+      title: 'Product Frame Spotlight',
+      subtitle: 'Clean browser window frame showcasing product visuals for SaaS & workshops',
+      format: '1.91:1',
+      formatLabel: AD_FORMAT_SPECS['1.91:1'].label,
+      styleType: 'browser_mockup_spotlight',
+      eyebrow: `${ctx.businessName.toUpperCase()} PLATFORM PREVIEW`,
+      headline: `${ctx.coreOffer} in One Unified Workspace`,
+      subheadline: ctx.valueProposition || `Built for ${ctx.targetAudience} at ${ctx.pricePoint}.`,
+      proofPoints: (ctx.differentiators || []).slice(0, 2),
+      ctaText: ctx.primaryCta || 'Launch Workspace',
+      badgeText: ctx.pricePoint || 'LIVE PREVIEW',
+      bgImageUrl: pickPhotoForCategory(cat, ctx, 0),
+      scrimDarkness: 64,
+      photoCategory: cat,
+      primaryAdText: `Inspect ${ctx.businessName} live: built for ${ctx.targetAudience} to solve ${ctx.painPoints[0] || 'manual growth bottlenecks'}.`,
+      utmCampaignSlug: `${slugBase}-browser-frame`,
+      palette: {
+        primary: '#0891B2',
+        accent: '#1E293B',
+        bg: '#0F172A',
+        text: '#FFFFFF',
+      },
+      createdAt: new Date().toISOString(),
+    },
   ];
 }
 
@@ -612,6 +779,18 @@ export async function aiGenerateAdConcepts(params: {
     'AI generation failed'
   );
 
+  const customDirectionTpl = AD_STYLE_TEMPLATES.find(
+    (t) =>
+      t.label.toLowerCase() === params.visualDirection.trim().toLowerCase() &&
+      [
+        'diagonal_offer_burst',
+        'comparison_before_after',
+        'editorial_magazine_cover',
+        'blueprint_3step_flow',
+        'browser_mockup_spotlight',
+      ].includes(t.id)
+  );
+
   const mapped: CreativeConcept[] = (data.concepts || []).map((c: any, idx: number) => {
     const category = (['saas', 'agency', 'ecommerce', 'real_estate', 'coaching'].includes(
       c.photoCategory
@@ -620,6 +799,7 @@ export async function aiGenerateAdConcepts(params: {
       : inferPhotoCategory(params.context.industryNiche)) as CuratedPhotoCategory;
     return {
       ...c,
+      ...(idx === 0 && customDirectionTpl ? { styleType: customDirectionTpl.id } : {}),
       bgImageUrl: pickPhotoForCategory(category, params.context, idx),
     };
   });

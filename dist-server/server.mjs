@@ -825,7 +825,7 @@ function createAuthMiddleware(options = {}) {
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       if (errMsg.includes("not configured") || errMsg.includes("FIREBASE_SERVICE_ACCOUNT")) {
-        res.status(503).json({
+        res.status(500).json({
           error: "AUTH_SERVICE_UNAVAILABLE",
           message: "Authentication service initialization failed."
         });
@@ -866,7 +866,7 @@ function createAuthMiddleware(options = {}) {
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       if (errMsg.includes("not configured") || errMsg.includes("FIREBASE_SERVICE_ACCOUNT")) {
-        res.status(503).json({
+        res.status(500).json({
           error: "AUTH_SERVICE_UNAVAILABLE",
           message: "Authentication service initialization failed."
         });
@@ -2669,7 +2669,7 @@ async function processAppSumoWebhookEventAtomically(dbInput, params) {
       const newTierCfg = resolveWebhookSafeTier(rawWebhookTier, defaultMigrationTier);
       const oldAllowance = APPSUMO_TIER_ALLOWANCES[oldTier] || 5e3;
       const newAllowance = APPSUMO_TIER_ALLOWANCES[newTierCfg.tier] || newTierCfg.credits;
-      if (prevLicense && prevLicRef) {
+      if (prevLicense && prevLicRef && prevKey !== cleanKey) {
         tx.set(
           prevLicRef,
           { status: "migrated", replacedBy: cleanKey, updatedAt: nowIso },
@@ -2687,7 +2687,7 @@ async function processAppSumoWebhookEventAtomically(dbInput, params) {
           tier: newTierCfg.tier,
           planName: newTierCfg.planName,
           userId: boundUid || null,
-          previousLicenseKey: prevKey || null,
+          previousLicenseKey: prevKey && prevKey !== cleanKey ? prevKey : null,
           creditsUsedAtLink,
           monthlyAllowance: newAllowance,
           creditResetType: "monthly_recurring",
@@ -4123,6 +4123,7 @@ __export(licensingSecurityService_exports, {
   exchangeAppSumoOAuthFailClosed: () => exchangeAppSumoOAuthFailClosed,
   extractAppSumoTierCandidate: () => extractAppSumoTierCandidate,
   getAppSumoWebhookSecrets: () => getAppSumoWebhookSecrets,
+  getConfiguredAppSumoWebhookSecretVarNames: () => getConfiguredAppSumoWebhookSecretVarNames,
   isFirestoreRuntimeUnavailableError: () => isFirestoreRuntimeUnavailableError,
   parseAppSumoTierNumber: () => parseAppSumoTierNumber,
   processAppSumoWebhookAtomically: () => processAppSumoWebhookAtomically,
@@ -4138,7 +4139,7 @@ import admin4 from "firebase-admin";
 function isFirestoreRuntimeUnavailableError(err) {
   const code = err?.code;
   const msg = String(err?.message || err || "");
-  const upperMsg = msg.toUpperCase();
+  const upperMsg = msg.toUpperCase().replace(/-/g, "_");
   const grpcUnavailableCodes = /* @__PURE__ */ new Set([2, 4, 5, 7, 8, 9, 10, 13, 14, 16]);
   return err instanceof WalletFirestoreUnavailableError || err instanceof AppSumoFirestoreUnavailableError || typeof code === "number" && grpcUnavailableCodes.has(code) || upperMsg.includes("PERMISSION_DENIED") || upperMsg.includes("MISSING OR INSUFFICIENT PERMISSIONS") || upperMsg.includes("NOT_FOUND") || upperMsg.includes("UNAVAILABLE") || upperMsg.includes("UNAUTHENTICATED") || upperMsg.includes("DEADLINE_EXCEEDED") || upperMsg.includes("RESOURCE_EXHAUSTED") || upperMsg.includes("QUOTA EXCEEDED") || upperMsg.includes("FAILED_PRECONDITION") || upperMsg.includes("ABORTED") || upperMsg.includes("COULD NOT LOAD THE DEFAULT CREDENTIALS") || upperMsg.includes("COULD NOT REFRESH ACCESS TOKEN") || upperMsg.includes("FAILED TO DETERMINE PROJECT ID") || upperMsg.includes("ECONNREFUSED") || upperMsg.includes("ECONNRESET") || upperMsg.includes("ETIMEDOUT") || upperMsg.includes("ENOTFOUND");
 }
@@ -4194,20 +4195,18 @@ function getStrictPendingTokenSecret(gateway) {
   }
   return secret;
 }
+function getConfiguredAppSumoWebhookSecretVarNames(gateway) {
+  const env = getEnvMap(gateway);
+  return APPSUMO_WEBHOOK_SECRET_ENV_KEYS.filter((key) => {
+    const val = env[key];
+    return typeof val === "string" && val.trim().replace(/^["']|["']$/g, "").trim().length > 0;
+  });
+}
 function getAppSumoWebhookSecrets(gateway) {
   const env = getEnvMap(gateway);
   const secrets = Array.from(
     new Set(
-      [
-        env.APPSUMO_WEBHOOK_SECRET,
-        env.APPSUMO_API_KEY,
-        env.APPSUMO_CLIENT_SECRET,
-        env.APPSUMO_PRIVATE_KEY,
-        env.APPSUMO_SIGNING_SECRET,
-        env.APPSUMO_WEBHOOK_PRIVATE_KEY,
-        env.APPSUMO_WEBHOOK_KEY,
-        env.private_key
-      ].filter((v) => typeof v === "string" && v.trim().length > 0).map((v) => v.trim().replace(/^["']|["']$/g, "").trim()).filter(Boolean)
+      APPSUMO_WEBHOOK_SECRET_ENV_KEYS.map((key) => env[key]).filter((v) => typeof v === "string" && v.trim().length > 0).map((v) => v.trim().replace(/^["']|["']$/g, "").trim()).filter(Boolean)
     )
   );
   if (secrets.length === 0) {
@@ -4220,33 +4219,41 @@ function getAppSumoWebhookSecrets(gateway) {
 }
 function verifyAppSumoWebhookFailClosed(params) {
   const secrets = getAppSumoWebhookSecrets(params.gateway);
+  const configuredSecretVars = getConfiguredAppSumoWebhookSecretVarNames(params.gateway);
   const timestamp = params.timestamp;
   const headerSignature = params.signature;
   if (!timestamp || !headerSignature) {
-    return { valid: false, hmacMatches: false, reason: "MISSING_SIGNATURE_HEADERS" };
+    return {
+      valid: false,
+      hmacMatches: false,
+      reason: "MISSING_SIGNATURE_HEADERS",
+      configuredSecretVars
+    };
   }
-  const rawString = typeof params.rawBody === "string" ? params.rawBody : params.rawBody.toString("utf-8");
+  const rawBuf = Buffer.isBuffer(params.rawBody) ? params.rawBody : Buffer.from(String(params.rawBody ?? ""), "utf-8");
   const cleanSig = headerSignature.trim().replace(/^sha256=/i, "");
   const sigHexBuf = /^[0-9a-f]+$/i.test(cleanSig) ? Buffer.from(cleanSig.toLowerCase(), "hex") : null;
   const sigB64Buf = Buffer.from(cleanSig, "utf-8");
   const trimmedTsForHmac = String(timestamp).trim();
-  const messagesToCheck = Array.from(
-    /* @__PURE__ */ new Set([
-      `${timestamp}${rawString}`,
-      `${timestamp}.${rawString}`,
-      `${trimmedTsForHmac}${rawString}`,
-      `${trimmedTsForHmac}.${rawString}`
-    ])
-  );
+  const messagesToCheck = [];
+  const seenMsgs = /* @__PURE__ */ new Set();
+  for (const prefix of Array.from(/* @__PURE__ */ new Set([timestamp, `${timestamp}.`, trimmedTsForHmac, `${trimmedTsForHmac}.`]))) {
+    const combined = Buffer.concat([Buffer.from(prefix, "utf-8"), rawBuf]);
+    const key = combined.toString("base64");
+    if (!seenMsgs.has(key)) {
+      seenMsgs.add(key);
+      messagesToCheck.push(combined);
+    }
+  }
   let matches = false;
   for (const secret of secrets) {
     for (const msg of messagesToCheck) {
-      const computedHex = crypto4.createHmac("sha256", secret).update(msg, "utf8").digest("hex");
+      const computedHex = crypto4.createHmac("sha256", secret).update(msg).digest("hex");
       if (sigHexBuf && sigHexBuf.length === Buffer.byteLength(computedHex, "hex") && crypto4.timingSafeEqual(sigHexBuf, Buffer.from(computedHex, "hex"))) {
         matches = true;
         break;
       }
-      const computedB64 = crypto4.createHmac("sha256", secret).update(msg, "utf8").digest("base64");
+      const computedB64 = crypto4.createHmac("sha256", secret).update(msg).digest("base64");
       const computedB64Buf = Buffer.from(computedB64, "utf-8");
       if (sigB64Buf.length === computedB64Buf.length && crypto4.timingSafeEqual(sigB64Buf, computedB64Buf)) {
         matches = true;
@@ -4256,16 +4263,28 @@ function verifyAppSumoWebhookFailClosed(params) {
     if (matches) break;
   }
   if (!matches) {
-    return { valid: false, hmacMatches: false, reason: "SIGNATURE_MISMATCH" };
+    return {
+      valid: false,
+      hmacMatches: false,
+      reason: "SIGNATURE_MISMATCH",
+      configuredSecretVars
+    };
   }
   const trimmedTs = String(timestamp).trim();
   const numericTs = Number(trimmedTs);
-  const reqTimeMs = trimmedTs !== "" && !isNaN(numericTs) ? numericTs < 1e11 ? numericTs * 1e3 : numericTs : Date.parse(trimmedTs);
+  const reqTimeMs = trimmedTs !== "" && !isNaN(numericTs) ? numericTs >= 1e17 ? numericTs / 1e6 : numericTs >= 1e14 ? numericTs / 1e3 : numericTs < 1e11 ? numericTs * 1e3 : numericTs : Date.parse(trimmedTs);
   const allowedSkewMs = typeof params.maxSkewMs === "number" && params.maxSkewMs > 0 ? params.maxSkewMs : 5 * 60 * 1e3;
-  if (isNaN(reqTimeMs) || Math.abs(Date.now() - reqTimeMs) > allowedSkewMs) {
-    return { valid: false, hmacMatches: true, reason: "TIMESTAMP_OUT_OF_BOUNDS_OR_REPLAY" };
+  const skewMs = isNaN(reqTimeMs) ? NaN : Date.now() - reqTimeMs;
+  if (isNaN(skewMs) || Math.abs(skewMs) > allowedSkewMs) {
+    return {
+      valid: false,
+      hmacMatches: true,
+      reason: "TIMESTAMP_OUT_OF_BOUNDS_OR_REPLAY",
+      configuredSecretVars,
+      skewMs: isNaN(skewMs) ? void 0 : Math.round(skewMs)
+    };
   }
-  return { valid: true, hmacMatches: true };
+  return { valid: true, hmacMatches: true, configuredSecretVars, skewMs: Math.round(skewMs) };
 }
 function signStrictPendingToken(payload, gateway) {
   const secret = getStrictPendingTokenSecret(gateway);
@@ -5009,7 +5028,7 @@ async function redeemDealMirrorCodeAtomically(params) {
     };
   });
 }
-var LicensingConfigError, LicensingConflictError, LicensingRejectedError;
+var LicensingConfigError, LicensingConflictError, LicensingRejectedError, APPSUMO_WEBHOOK_SECRET_ENV_KEYS;
 var init_licensingSecurityService = __esm({
   "server/services/licensingSecurityService.ts"() {
     init_appsumoLicensingService();
@@ -5044,6 +5063,20 @@ var init_licensingSecurityService = __esm({
         this.statusCode = statusCode;
       }
     };
+    APPSUMO_WEBHOOK_SECRET_ENV_KEYS = [
+      "APPSUMO_WEBHOOK_SECRET",
+      "APPSUMO_API_KEY",
+      "APPSUMO_LICENSING_KEY",
+      "APPSUMO_PRIVATE_KEY",
+      "APPSUMO_WEBHOOK_PRIVATE_KEY",
+      "APPSUMO_WEBHOOK_SIGNING_SECRET",
+      "APPSUMO_SIGNING_SECRET",
+      "APPSUMO_WEBHOOK_KEY",
+      "APPSUMO_CLIENT_SECRET",
+      "APPSUMO_SECRET_KEY",
+      "APPSUMO_SECRET",
+      "private_key"
+    ];
   }
 });
 
@@ -5243,8 +5276,8 @@ function createHardenedAppSumoRouter(deps) {
   router.post(["/webhook", "/webhook1"], async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const timestamp = readHeaderStr(req.headers["x-appsumo-timestamp"]) ?? readHeaderStr(req.headers["x-webhook-timestamp"]);
-    const signature = readHeaderStr(req.headers["x-appsumo-signature"]) ?? readHeaderStr(req.headers["x-appsumo-signature-256"]) ?? readHeaderStr(req.headers["x-appsumo-hmac-sha256"]) ?? readHeaderStr(req.headers["x-webhook-signature"]) ?? readHeaderStr(req.headers["message-authenticity"]);
-    const rawBody = Buffer.isBuffer(req.rawBody) ? req.rawBody : typeof req.rawBody === "string" ? req.rawBody : typeof req.body === "string" ? req.body : JSON.stringify(req.body || {});
+    const signature = readHeaderStr(req.headers["x-appsumo-signature"]) ?? readHeaderStr(req.headers["x-appsumo-signature-256"]) ?? readHeaderStr(req.headers["x-appsumo-signature-sha256"]) ?? readHeaderStr(req.headers["x-appsumo-hmac-sha256"]) ?? readHeaderStr(req.headers["x-appsumo-hmac"]) ?? readHeaderStr(req.headers["x-webhook-signature"]) ?? readHeaderStr(req.headers["message-authenticity"]);
+    const rawBody = Buffer.isBuffer(req.rawBody) ? req.rawBody : typeof req.rawBody === "string" ? req.rawBody : typeof req.body === "string" ? req.body : req.headers["content-length"] === "0" ? "" : JSON.stringify(req.body || {});
     const bodyObj = parseWebhookBody(req, rawBody);
     const candidateEvent = String(
       bodyObj?.event || bodyObj?.action || bodyObj?.event_type || bodyObj?.type || (typeof req.query?.event === "string" ? req.query.event : "") || "activate"
@@ -5279,7 +5312,7 @@ function createHardenedAppSumoRouter(deps) {
           });
         }
         console.warn(
-          `[APPSUMO WEBHOOK] Rejected event=${eventName} hasTs=${timestamp !== void 0} hasSig=${signature !== void 0} reason=${verification.reason}`
+          `[APPSUMO WEBHOOK] Rejected event=${eventName} hasTs=${timestamp !== void 0} hasSig=${signature !== void 0} reason=${verification.reason} rawBytes=${Buffer.byteLength(rawBody)} hasRawBuf=${Buffer.isBuffer(req.rawBody)} contentType=${req.headers["content-type"] || "none"} skewMs=${verification.skewMs ?? "na"} secretVars=[${(verification.configuredSecretVars || []).join(",")}]`
         );
         return res.status(401).json({
           event: eventName,
@@ -10776,7 +10809,7 @@ function isUsableGeminiApiKey(raw) {
   }
   return true;
 }
-function resolveGeminiClient() {
+function tryResolveGeminiClient() {
   const candidates = [
     process.env.GEMINI_API_KEY,
     process.env.GOOGLE_API_KEY,
@@ -10784,11 +10817,7 @@ function resolveGeminiClient() {
   ].map((v) => (v || "").trim().replace(/^["']|["']$/g, "")).filter(Boolean);
   const apiKey = candidates.find(isUsableGeminiApiKey) || "";
   if (!apiKey) {
-    const err = new Error(
-      "GEMINI_API_KEY is missing or still set to a placeholder. Please select or add a valid GEMINI_API_KEY in Settings > Secrets."
-    );
-    err.statusCode = 503;
-    throw err;
+    return null;
   }
   return new GoogleGenAI2({
     apiKey,
@@ -10798,6 +10827,60 @@ function resolveGeminiClient() {
       }
     }
   });
+}
+function ensurePageArchitectProvider() {
+  const gemini = tryResolveGeminiClient();
+  if (!gemini && !hasOpenAIApiKey()) {
+    const err = new Error(
+      "No active AI provider key is configured on the server. Please configure GEMINI_API_KEY or OPENAI_API_KEY in Settings > Secrets."
+    );
+    err.statusCode = 500;
+    throw err;
+  }
+  return gemini;
+}
+async function generatePageArchitectJsonWithFallback(params) {
+  if (params.gemini) {
+    try {
+      const response = await params.gemini.models.generateContent({
+        model: PA_TEXT_MODEL,
+        contents: params.prompt,
+        config: {
+          systemInstruction: params.systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema: params.responseSchema
+        }
+      });
+      const rawText = (response.text || "").trim();
+      if (rawText) {
+        return { data: parseAiJsonResponse2(rawText), model: PA_TEXT_MODEL };
+      }
+      if (!hasOpenAIApiKey()) {
+        const emptyErr = new Error("AI returned an empty response. Please retry.");
+        emptyErr.statusCode = 422;
+        throw emptyErr;
+      }
+    } catch (geminiErr) {
+      if (!hasOpenAIApiKey()) {
+        throw geminiErr;
+      }
+      console.warn(
+        `[PAGE ARCHITECT] Gemini ${params.actionLabel} fallback -> OpenAI:`,
+        geminiErr instanceof Error ? geminiErr.message : String(geminiErr)
+      );
+    }
+  }
+  const openAiPrompt = `${params.prompt}
+
+${params.schemaHint}`;
+  const data = await generateOpenAIJson({
+    systemInstruction: params.systemInstruction,
+    prompt: openAiPrompt,
+    model: "gpt-4o-mini",
+    temperature: 0.65,
+    maxTokens: 4096
+  });
+  return { data, model: "gpt-4o-mini" };
 }
 function buildContextPromptBlock(ctx, page, allPages = []) {
   return [
@@ -10903,7 +10986,7 @@ function createPageArchitectRouter(deps) {
           message: `Generating a full AI page requires ${cost} credits, but you have ${available} remaining.`
         });
       }
-      const ai = resolveGeminiClient();
+      const ai = ensurePageArchitectProvider();
       const { context, page, allPages, existingSections, creativeBrief } = parsed.data;
       const unlockedSections = page.plannedSections.map((secType, idx) => {
         const match = existingSections[idx];
@@ -10942,70 +11025,60 @@ REQUIREMENTS BY SECTION TYPE:`,
         `
 Also generate concise SEO metadata: seoTitle (<= 60 chars) and seoDescription (110-155 chars).`
       ].filter(Boolean).join("\n");
-      const response = await ai.models.generateContent({
-        model: PA_TEXT_MODEL,
-        contents: prompt,
-        config: {
-          systemInstruction: SECTION_COPY_SYSTEM_RULES,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              seoTitle: { type: Type.STRING },
-              seoDescription: { type: Type.STRING },
-              sections: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    index: { type: Type.INTEGER },
-                    type: { type: Type.STRING },
-                    badge: { type: Type.STRING },
-                    headline: { type: Type.STRING },
-                    subheadline: { type: Type.STRING },
-                    primaryCtaText: { type: Type.STRING },
-                    secondaryCtaText: { type: Type.STRING },
-                    guaranteeText: { type: Type.STRING },
-                    visualTag: { type: Type.STRING },
-                    proofMetric: { type: Type.STRING },
-                    navLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    footerLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+      const { data: generated, model: usedModel } = await generatePageArchitectJsonWithFallback({
+        gemini: ai,
+        systemInstruction: SECTION_COPY_SYSTEM_RULES,
+        prompt,
+        actionLabel: "generate-page",
+        schemaHint: `Return ONLY valid JSON: { "seoTitle": "string", "seoDescription": "string", "sections": [{ "index": 0, "type": "string", "badge": "string", "headline": "string", "subheadline": "string", "primaryCtaText": "string", "secondaryCtaText": "string", "guaranteeText": "string", "visualTag": "string", "proofMetric": "string", "navLinks": ["string"], "footerLinks": ["string"], "items": [{ "title": "string", "description": "string", "badge": "string", "price": "string" }] }] }`,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            seoTitle: { type: Type.STRING },
+            seoDescription: { type: Type.STRING },
+            sections: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  index: { type: Type.INTEGER },
+                  type: { type: Type.STRING },
+                  badge: { type: Type.STRING },
+                  headline: { type: Type.STRING },
+                  subheadline: { type: Type.STRING },
+                  primaryCtaText: { type: Type.STRING },
+                  secondaryCtaText: { type: Type.STRING },
+                  guaranteeText: { type: Type.STRING },
+                  visualTag: { type: Type.STRING },
+                  proofMetric: { type: Type.STRING },
+                  navLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  footerLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  items: {
+                    type: Type.ARRAY,
                     items: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          title: { type: Type.STRING },
-                          description: { type: Type.STRING },
-                          badge: { type: Type.STRING },
-                          price: { type: Type.STRING }
-                        },
-                        required: ["title", "description"]
-                      }
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        description: { type: Type.STRING },
+                        badge: { type: Type.STRING },
+                        price: { type: Type.STRING }
+                      },
+                      required: ["title", "description"]
                     }
-                  },
-                  required: ["index", "type", "headline"]
-                }
+                  }
+                },
+                required: ["index", "type", "headline"]
               }
-            },
-            required: ["seoTitle", "seoDescription", "sections"]
-          }
+            }
+          },
+          required: ["seoTitle", "seoDescription", "sections"]
         }
       });
-      const rawText = (response.text || "").trim();
-      if (!rawText) {
-        return res.status(422).json({
-          success: false,
-          error: "AI_EMPTY_RESPONSE",
-          message: "Gemini returned an empty response. Please retry."
-        });
-      }
-      const generated = parseAiJsonResponse2(rawText);
       if (!Array.isArray(generated?.sections) || generated.sections.length === 0) {
         return res.status(422).json({
           success: false,
           error: "AI_INVALID_SCHEMA",
-          message: "Gemini response did not include generated sections."
+          message: "AI response did not include generated sections."
         });
       }
       const deduction = await deps.performCreditDeduction(uid, cost, {
@@ -11020,10 +11093,10 @@ Also generate concise SEO metadata: seoTitle (<= 60 chars) and seoDescription (1
         seoDescription: String(generated.seoDescription || page.goal || context.valueProposition).slice(0, 240),
         sections: generated.sections,
         remainingCredits: deduction.remaining,
-        model: PA_TEXT_MODEL
+        model: usedModel
       });
     } catch (err) {
-      const mapped = mapGeminiErrorStatus(err);
+      const mapped = hasOpenAIApiKey() && !tryResolveGeminiClient() ? mapOpenAIErrorStatus(err, "PAGE ARCHITECT OPENAI") : mapGeminiErrorStatus(err);
       return res.status(mapped.status).json({
         success: false,
         error: mapped.code,
@@ -11053,7 +11126,7 @@ Also generate concise SEO metadata: seoTitle (<= 60 chars) and seoDescription (1
           message: `AI block rewrite requires ${cost} credits, but you have ${available} remaining.`
         });
       }
-      const ai = resolveGeminiClient();
+      const ai = ensurePageArchitectProvider();
       const { context, page, section, prompt: instruction } = parsed.data;
       const userPrompt = [
         buildContextPromptBlock(context, page),
@@ -11080,53 +11153,43 @@ USER INSTRUCTION:
         `
 Rewrite ONLY the copy fields appropriate for section type "${section.type}" while applying the user's instruction directly.`
       ].join("\n");
-      const response = await ai.models.generateContent({
-        model: PA_TEXT_MODEL,
-        contents: userPrompt,
-        config: {
-          systemInstruction: SECTION_COPY_SYSTEM_RULES,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              badge: { type: Type.STRING },
-              headline: { type: Type.STRING },
-              subheadline: { type: Type.STRING },
-              primaryCtaText: { type: Type.STRING },
-              secondaryCtaText: { type: Type.STRING },
-              guaranteeText: { type: Type.STRING },
-              visualTag: { type: Type.STRING },
-              proofMetric: { type: Type.STRING },
-              navLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
-              footerLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+      const { data: patch, model: usedModel } = await generatePageArchitectJsonWithFallback({
+        gemini: ai,
+        systemInstruction: SECTION_COPY_SYSTEM_RULES,
+        prompt: userPrompt,
+        actionLabel: "regenerate-block",
+        schemaHint: `Return ONLY valid JSON: { "badge": "string", "headline": "string", "subheadline": "string", "primaryCtaText": "string", "secondaryCtaText": "string", "guaranteeText": "string", "visualTag": "string", "proofMetric": "string", "navLinks": ["string"], "footerLinks": ["string"], "items": [{ "title": "string", "description": "string", "badge": "string", "price": "string" }], "rationale": "string" }`,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            badge: { type: Type.STRING },
+            headline: { type: Type.STRING },
+            subheadline: { type: Type.STRING },
+            primaryCtaText: { type: Type.STRING },
+            secondaryCtaText: { type: Type.STRING },
+            guaranteeText: { type: Type.STRING },
+            visualTag: { type: Type.STRING },
+            proofMetric: { type: Type.STRING },
+            navLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+            footerLinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+            items: {
+              type: Type.ARRAY,
               items: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: { type: Type.STRING },
-                    description: { type: Type.STRING },
-                    badge: { type: Type.STRING },
-                    price: { type: Type.STRING }
-                  },
-                  required: ["title", "description"]
-                }
-              },
-              rationale: { type: Type.STRING }
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  description: { type: Type.STRING },
+                  badge: { type: Type.STRING },
+                  price: { type: Type.STRING }
+                },
+                required: ["title", "description"]
+              }
             },
-            required: ["headline", "rationale"]
-          }
+            rationale: { type: Type.STRING }
+          },
+          required: ["headline", "rationale"]
         }
       });
-      const rawText = (response.text || "").trim();
-      if (!rawText) {
-        return res.status(422).json({
-          success: false,
-          error: "AI_EMPTY_RESPONSE",
-          message: "Gemini returned an empty response for block rewrite."
-        });
-      }
-      const patch = parseAiJsonResponse2(rawText);
       const deduction = await deps.performCreditDeduction(uid, cost, {
         endpoint: "/api/page-architect/regenerate-block",
         action: "page_architect_ai_edit"
@@ -11137,10 +11200,10 @@ Rewrite ONLY the copy fields appropriate for section type "${section.type}" whil
         success: true,
         patch,
         remainingCredits: deduction.remaining,
-        model: PA_TEXT_MODEL
+        model: usedModel
       });
     } catch (err) {
-      const mapped = mapGeminiErrorStatus(err);
+      const mapped = hasOpenAIApiKey() && !tryResolveGeminiClient() ? mapOpenAIErrorStatus(err, "PAGE ARCHITECT BLOCK OPENAI") : mapGeminiErrorStatus(err);
       return res.status(mapped.status).json({
         success: false,
         error: mapped.code,
@@ -11170,7 +11233,7 @@ Rewrite ONLY the copy fields appropriate for section type "${section.type}" whil
           message: `Creative Director AI chat requires ${cost} credit, but you have ${available} remaining.`
         });
       }
-      const ai = resolveGeminiClient();
+      const ai = ensurePageArchitectProvider();
       const { context, page, section, message, history } = parsed.data;
       const conversationText = history.slice(-6).map((m) => `${m.role === "user" ? "Founder" : "Creative Director"}: ${m.content}`).join("\n");
       const prompt = [
@@ -11205,55 +11268,45 @@ Respond with:
 2. shouldApplyPatch: true if the user asked to rewrite, sharpen, expand, shorten, or adjust copy/structure on the selected block; false if they only asked a question.
 3. patch: only populate fields to update on the selected block when shouldApplyPatch is true.`
       ].filter(Boolean).join("\n");
-      const response = await ai.models.generateContent({
-        model: PA_TEXT_MODEL,
-        contents: prompt,
-        config: {
-          systemInstruction: SECTION_COPY_SYSTEM_RULES,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              assistantReply: { type: Type.STRING },
-              shouldApplyPatch: { type: Type.BOOLEAN },
-              patch: {
-                type: Type.OBJECT,
-                properties: {
-                  badge: { type: Type.STRING },
-                  headline: { type: Type.STRING },
-                  subheadline: { type: Type.STRING },
-                  primaryCtaText: { type: Type.STRING },
-                  secondaryCtaText: { type: Type.STRING },
-                  guaranteeText: { type: Type.STRING },
+      const { data: result, model: usedModel } = await generatePageArchitectJsonWithFallback({
+        gemini: ai,
+        systemInstruction: SECTION_COPY_SYSTEM_RULES,
+        prompt,
+        actionLabel: "chat",
+        schemaHint: `Return ONLY valid JSON: { "assistantReply": "string", "shouldApplyPatch": true, "patch": { "badge": "string", "headline": "string", "subheadline": "string", "primaryCtaText": "string", "secondaryCtaText": "string", "guaranteeText": "string", "items": [{ "title": "string", "description": "string", "badge": "string", "price": "string" }] } }`,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            assistantReply: { type: Type.STRING },
+            shouldApplyPatch: { type: Type.BOOLEAN },
+            patch: {
+              type: Type.OBJECT,
+              properties: {
+                badge: { type: Type.STRING },
+                headline: { type: Type.STRING },
+                subheadline: { type: Type.STRING },
+                primaryCtaText: { type: Type.STRING },
+                secondaryCtaText: { type: Type.STRING },
+                guaranteeText: { type: Type.STRING },
+                items: {
+                  type: Type.ARRAY,
                   items: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        title: { type: Type.STRING },
-                        description: { type: Type.STRING },
-                        badge: { type: Type.STRING },
-                        price: { type: Type.STRING }
-                      },
-                      required: ["title", "description"]
-                    }
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      description: { type: Type.STRING },
+                      badge: { type: Type.STRING },
+                      price: { type: Type.STRING }
+                    },
+                    required: ["title", "description"]
                   }
                 }
               }
-            },
-            required: ["assistantReply", "shouldApplyPatch"]
-          }
+            }
+          },
+          required: ["assistantReply", "shouldApplyPatch"]
         }
       });
-      const rawText = (response.text || "").trim();
-      if (!rawText) {
-        return res.status(422).json({
-          success: false,
-          error: "AI_EMPTY_RESPONSE",
-          message: "Gemini returned an empty response."
-        });
-      }
-      const result = parseAiJsonResponse2(rawText);
       const deduction = await deps.performCreditDeduction(uid, cost, {
         endpoint: "/api/page-architect/chat",
         action: "page_architect_chat"
@@ -11266,10 +11319,10 @@ Respond with:
         shouldApplyPatch: Boolean(result.shouldApplyPatch && result.patch),
         patch: result.shouldApplyPatch ? result.patch : null,
         remainingCredits: deduction.remaining,
-        model: PA_TEXT_MODEL
+        model: usedModel
       });
     } catch (err) {
-      const mapped = mapGeminiErrorStatus(err);
+      const mapped = hasOpenAIApiKey() && !tryResolveGeminiClient() ? mapOpenAIErrorStatus(err, "PAGE ARCHITECT CHAT OPENAI") : mapGeminiErrorStatus(err);
       return res.status(mapped.status).json({
         success: false,
         error: mapped.code,
@@ -11283,6 +11336,7 @@ var PA_TEXT_MODEL, ContextSchema, PageMetaSchema, ExistingSectionInputSchema, Ge
 var init_pageArchitectRoutes = __esm({
   "server/routes/pageArchitectRoutes.ts"() {
     init_authMiddleware();
+    init_openaiClient();
     PA_TEXT_MODEL = "gemini-4-hydrogen";
     ContextSchema = z5.object({
       projectId: z5.string().max(128).optional().default("proj_default"),
@@ -11385,13 +11439,1147 @@ CRITICAL QUALITY RULES:
   }
 });
 
+// src/data/pageDesignStyles.ts
+function getPageDesignStyleById(styleId) {
+  return PAGE_DESIGN_STYLES.find((s) => s.id === styleId) || PAGE_DESIGN_STYLES[0];
+}
+var PAGE_DESIGN_STYLES;
+var init_pageDesignStyles = __esm({
+  "src/data/pageDesignStyles.ts"() {
+    PAGE_DESIGN_STYLES = [
+      {
+        id: "obsidian_bento",
+        name: "Obsidian Bento",
+        tagline: "Precision dark slate with asymmetric bento telemetry & glowing surface hairlines",
+        bestFor: "SaaS, AI Platforms, Analytics & Developer Tools",
+        mode: "dark",
+        displayFont: "Plus Jakarta Sans",
+        bodyFont: "DM Sans",
+        monoFont: "JetBrains Mono",
+        googleFontsUrl: "https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400&family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap",
+        palettePreview: {
+          bg: "#07090F",
+          surface: "#111622",
+          text: "#F8FAFC",
+          muted: "#94A3B8",
+          accent: "#38BDF8",
+          accentText: "#04121E",
+          border: "rgba(148, 163, 184, 0.16)"
+        },
+        heroComposition: "Asymmetric 12-column split hero: bold crisp display statement on the left, interactive live product preview / ROI simulator card on the right over subtle 32px architectural gridlines.",
+        layoutRules: "Dark obsidian ground (#07090F) paired with deep slate bento cards (#111622) separated by hairline 1px borders (never nested cards-within-cards). Mix a 2-col wide featured card with 1-col tall proof tiles. Tabular numerals (tabular-nums) for all metrics and pricing.",
+        recommendedInteractions: [
+          "Interactive ROI / Monthly Output Slider with real-time savings readout",
+          "Tabbed Architecture & Workflow Switcher (3-4 interactive tabs swapping diagram/metrics)",
+          "Monthly vs. Annual Pricing Toggle + FAQ Accordion"
+        ],
+        antiSlopDirectives: [
+          "Do NOT use purple/magenta gradients or neon glow pills",
+          "Do NOT wrap static category tags or stats in pill capsules \u2014 render metadata with clean middle-dot separators",
+          "Do NOT add thick border-l-4 callouts or fake terminal/compiler status bars"
+        ]
+      },
+      {
+        id: "editorial_luxury",
+        name: "Editorial Atelier",
+        tagline: "Warm ivory paper, high-contrast display serif, generous margins & gallery pacing",
+        bestFor: "Consulting, Executive Coaching, Luxury & Boutique Agencies",
+        mode: "light",
+        displayFont: "Playfair Display",
+        bodyFont: "Plus Jakarta Sans",
+        monoFont: "JetBrains Mono",
+        googleFontsUrl: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,500;0,700;0,900;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap",
+        palettePreview: {
+          bg: "#FAF8F3",
+          surface: "#F2EDE2",
+          text: "#181613",
+          muted: "#5D584F",
+          accent: "#B45309",
+          accentText: "#FFFFFF",
+          border: "#E4DDD0"
+        },
+        heroComposition: "Editorial magazine spread: oversized Playfair Display serif headline with intentional whitespace, slim horizontal hairline rule, concise manifesto paragraph, single refined CTA beside framed imagery.",
+        layoutRules: "Generous vertical rhythm (py-20 to py-28), warm paper background (#FAF8F3), 1px warm stone dividers (#E4DDD0), chapter-numbered sections (01. Diagnosis, 02. Method, 03. Outcomes), pull-quote client case studies with clean unboxed attribution.",
+        recommendedInteractions: [
+          "Interactive Case Study / Client Transformation Switcher across 3 distinct client profiles",
+          "Expandable Engagement Curriculum / Methodology Chapters Accordion",
+          "Smooth Sticky Editorial Header with Scroll Progress Indicator"
+        ],
+        antiSlopDirectives: [
+          "Avoid rounded candy badges, emoji bullets, or SaaS dashboard clutter",
+          "Keep borders whisper-thin and subtle \u2014 rely on whitespace and typographic hierarchy",
+          "Never stack identical 3-column generic icon cards across every section"
+        ]
+      },
+      {
+        id: "swiss_precision",
+        name: "Swiss Precision",
+        tagline: "Architectural daylight white, strict structural gridlines & tabular clarity",
+        bestFor: "Fintech, B2B Operations, Enterprise & Technical Services",
+        mode: "light",
+        displayFont: "Urbanist",
+        bodyFont: "DM Sans",
+        monoFont: "JetBrains Mono",
+        googleFontsUrl: "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=JetBrains+Mono:wght@500;700&family=Urbanist:wght@600;700;800;900&display=swap",
+        palettePreview: {
+          bg: "#FFFFFF",
+          surface: "#F4F6F9",
+          text: "#111318",
+          muted: "#525866",
+          accent: "#1D4ED8",
+          accentText: "#FFFFFF",
+          border: "#E2E8F0"
+        },
+        heroComposition: "Clean full-width Swiss grid header: ultra-crisp 800-weight Urbanist headline on crisp white canvas, paired with a structured interactive comparison strip or benchmark matrix below.",
+        layoutRules: "Crisp 1px structural grid dividers (#E2E8F0), restrained corner radius (6px-10px), high-contrast cobalt accent (#1D4ED8), tabular numeric proof strip (no pill boxes), structured before-vs-after matrix.",
+        recommendedInteractions: [
+          'Interactive "Legacy Workflow vs. Your Solution" Filter / Comparison Toggle',
+          "Team Size / Volume Tier Calculator updating live deliverables & pricing",
+          "Clean Expandable Technical & Guarantee Specifications Accordion"
+        ],
+        antiSlopDirectives: [
+          "No blurry background blobs, glassmorphism clutter, or decorative sparkle icons",
+          "No rounded-full pill tags over headings",
+          "Use crisp high-contrast ink (#111318) on pure white for 4.5:1+ WCAG AA readability"
+        ]
+      },
+      {
+        id: "warm_organic",
+        name: "Warm Organic",
+        tagline: "Sunlit studio canvas, expressive Fraunces serif, soft botanical warmth",
+        bestFor: "Wellness, Education, Coaching, Creators & Lifestyle Brands",
+        mode: "light",
+        displayFont: "Fraunces",
+        bodyFont: "Plus Jakarta Sans",
+        monoFont: "JetBrains Mono",
+        googleFontsUrl: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap",
+        palettePreview: {
+          bg: "#FBF9F5",
+          surface: "#F0EBE0",
+          text: "#1F241E",
+          muted: "#575E54",
+          accent: "#2D6A4F",
+          accentText: "#FFFFFF",
+          border: "#DFD8C8"
+        },
+        heroComposition: "Balanced editorial split with warm rounded frame imagery (rounded-3xl), reassuring human story headline in Fraunces, calm high-trust action button and inline proof summary.",
+        layoutRules: "Organic warmth (#FBF9F5 canvas, #F0EBE0 surface panels), soft 24px corner radius on primary frames, alternating narrative-and-proof pacing, inviting interactive readiness selector.",
+        recommendedInteractions: [
+          "Interactive 3-Step Self-Assessment / Fit Selector revealing tailored recommendations",
+          "Day-by-Day or Week-by-Week Transformation Timeline Tabs",
+          "Warm Objection-Clearing FAQ Accordion with smooth height transitions"
+        ],
+        antiSlopDirectives: [
+          "Avoid corporate sterile blues, sharp harsh neon colors, or aggressive countdown spam",
+          "Keep copy conversational, empathetic, and concrete",
+          "Do not add boxed badge clusters above every heading"
+        ]
+      },
+      {
+        id: "direct_response_vsl",
+        name: "Kinetic Direct Response",
+        tagline: "High-conviction dark theater built for webinars, flagship drops & conversion",
+        bestFor: "Webinars, Masterclasses, Flagship Products & Sales Funnels",
+        mode: "dark",
+        displayFont: "Barlow Condensed",
+        bodyFont: "Plus Jakarta Sans",
+        monoFont: "JetBrains Mono",
+        googleFontsUrl: "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap",
+        palettePreview: {
+          bg: "#0C0F14",
+          surface: "#151A22",
+          text: "#F9FAFB",
+          muted: "#A1A8B3",
+          accent: "#FF9B35",
+          accentText: "#111318",
+          border: "rgba(255, 255, 255, 0.12)"
+        },
+        heroComposition: "Focused single-column theater or high-impact split registration spread: bold condensed display promise, widescreen media preview / interactive event agenda card, and direct friction-free conversion form or checkout action.",
+        layoutRules: "Zero outbound navigation clutter so buyers stay focused on the funnel step. Interactive value-stack breakdown, guarantee seal panel, timestamped chapter switcher, and prominent payment / opt-in conversion path.",
+        recommendedInteractions: [
+          "Interactive Session Time / Track Selector or Chapter Timestamp Switcher",
+          "Interactive Value-Stack Itemization & Compare-At Savings Breakdown",
+          "Live Form Validation with Instant Confirmation Feedback & Funnel Advance"
+        ],
+        antiSlopDirectives: [
+          "Avoid spammy red flashing text or fake scarcity counters with broken timers",
+          "Keep contrast ultra-high (#F9FAFB on #0C0F14 and #111318 on #FF9B35)",
+          "Every CTA must directly execute the funnel action (form submit, checkout URL, or next step)"
+        ]
+      },
+      {
+        id: "kinetic_showcase",
+        name: "Studio Showcase",
+        tagline: "Gallery obsidian contrast, bold Outfit geometry & interactive work switcher",
+        bestFor: "Creative Studios, E-Commerce Flagships, Creator Brands & Agencies",
+        mode: "dark",
+        displayFont: "Outfit",
+        bodyFont: "Manrope",
+        monoFont: "JetBrains Mono",
+        googleFontsUrl: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Manrope:wght@400;500;600;700&family=Outfit:wght@600;700;800;900&display=swap",
+        palettePreview: {
+          bg: "#111318",
+          surface: "#1A1D24",
+          text: "#FAF9F6",
+          muted: "#A0A5B1",
+          accent: "#F43F5E",
+          accentText: "#FFFFFF",
+          border: "rgba(255, 255, 255, 0.10)"
+        },
+        heroComposition: "Full-bleed dark gallery hero with oversized Outfit display typography, subtle image spotlight frame, and interactive capability selector directly beneath the fold.",
+        layoutRules: "Alternating full-bleed dark canvas (#111318) and crisp light contrast proof band (#FAF9F6 with dark #111318 ink) for striking visual pacing, interactive deliverable preview switcher, horizontal marquee or grid of outcomes.",
+        recommendedInteractions: [
+          "Interactive Deliverable / Feature Gallery Switcher changing preview content & image",
+          "Animated Process Stepper (01 \u2192 02 \u2192 03 \u2192 04) with clickable step details",
+          "Interactive FAQ + Slide-out Mobile Navigation Drawer"
+        ],
+        antiSlopDirectives: [
+          "Never place dark text on dark surfaces or light text on light contrast sections",
+          "Avoid generic 3-equal-box SaaS templates \u2014 vary section rhythm and layout geometry",
+          "Keep motion crisp via IntersectionObserver with prefers-reduced-motion fallback"
+        ]
+      }
+    ];
+  }
+});
+
+// server/routes/pageSynthesisRoutes.ts
+var pageSynthesisRoutes_exports = {};
+__export(pageSynthesisRoutes_exports, {
+  createPageSynthesisRouter: () => createPageSynthesisRouter
+});
+import crypto8 from "node:crypto";
+import { Router as Router6 } from "express";
+import { z as z6 } from "zod";
+import { GoogleGenAI as GoogleGenAI3, ThinkingLevel, Type as Type2 } from "@google/genai";
+function pruneExpiredSynthesisJobs() {
+  const now = Date.now();
+  for (const [id, job] of synthesisJobs.entries()) {
+    if (now - job.updatedAt > JOB_TTL_MS) {
+      synthesisJobs.delete(id);
+    }
+  }
+  while (synthesisJobs.size > MAX_JOBS_STORED) {
+    const oldestKey = synthesisJobs.keys().next().value;
+    if (!oldestKey) break;
+    synthesisJobs.delete(oldestKey);
+  }
+}
+async function withTimeout(promise, ms, timeoutMessage) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error(timeoutMessage);
+          err.statusCode = 504;
+          reject(err);
+        }, ms);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+function isUsableGeminiApiKey2(raw) {
+  if (!raw || raw.length < 20) return false;
+  const lower = raw.toLowerCase();
+  if (raw === "MY_GEMINI_API_KEY" || lower === "undefined" || lower === "null" || lower.includes("placeholder") || lower.includes("dummy") || /^your[_-]/i.test(raw) || /^replace[_-]/i.test(raw)) {
+    return false;
+  }
+  return true;
+}
+function tryResolveGeminiClient2() {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    process.env.API_KEY
+  ].map((v) => (v || "").trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+  const apiKey = candidates.find(isUsableGeminiApiKey2) || "";
+  if (!apiKey) {
+    return null;
+  }
+  return new GoogleGenAI3({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build"
+      }
+    }
+  });
+}
+function ensureAtLeastOneAiProvider() {
+  const gemini = tryResolveGeminiClient2();
+  const hasOpenAI = hasOpenAIApiKey();
+  if (!gemini && !hasOpenAI) {
+    const err = new Error(
+      "No active AI provider key is configured on the server. Please configure GEMINI_API_KEY or OPENAI_API_KEY in Settings > Secrets."
+    );
+    err.statusCode = 500;
+    throw err;
+  }
+  return { gemini, hasOpenAI };
+}
+function mapGeminiErrorStatus2(err) {
+  const statusFromErr = typeof err?.statusCode === "number" ? err.statusCode : 0;
+  const sdkStatus = typeof err?.status === "number" ? err.status : 0;
+  const msg = err instanceof Error ? err.message : String(err);
+  const lower = msg.toLowerCase();
+  if (statusFromErr === 503 || lower.includes("not configured") || lower.includes("placeholder")) {
+    return {
+      status: 500,
+      code: "AI_PROVIDER_NOT_CONFIGURED",
+      message: "No valid GEMINI_API_KEY or OPENAI_API_KEY is configured on the server. Please verify Settings > Secrets."
+    };
+  }
+  if (sdkStatus === 429 || lower.includes("429") || lower.includes("resource_exhausted")) {
+    return {
+      status: 429,
+      code: "AI_RATE_LIMITED",
+      message: "AI API rate limit reached. Please wait a moment and try again."
+    };
+  }
+  if (sdkStatus === 401 || sdkStatus === 403 || lower.includes("api_key_invalid") || lower.includes("api key not valid") || lower.includes("permission_denied")) {
+    return {
+      status: 500,
+      code: "AI_PROVIDER_AUTH_ERROR",
+      message: "AI API credentials were rejected. Please verify your API key in Settings > Secrets."
+    };
+  }
+  if (lower.includes("timeout") || lower.includes("aborted")) {
+    return {
+      status: 500,
+      code: "AI_PROVIDER_TIMEOUT",
+      message: "AI page synthesis timed out. Please retry."
+    };
+  }
+  if (err instanceof SyntaxError || lower.includes("json")) {
+    return {
+      status: 422,
+      code: "MALFORMED_AI_JSON",
+      message: "AI returned an incomplete response. Please retry."
+    };
+  }
+  return {
+    status: 500,
+    code: "AI_PROVIDER_ERROR",
+    message: msg.slice(0, 220) || "Interactive page synthesis failed."
+  };
+}
+function parseJsonStrict(rawText) {
+  const stripped = String(rawText || "").trim().replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```\s*$/i, "").trim();
+  return JSON.parse(stripped);
+}
+function escapeHtmlAttr(str) {
+  return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function finalizeSynthesizedHtml(params) {
+  let html = String(params.rawHtml || "").trim().replace(/^```(?:html)?\s*/i, "").replace(/```\s*$/i, "").trim();
+  if (!/^<!doctype\s+html/i.test(html)) {
+    if (/<html[\s>]/i.test(html)) {
+      html = `<!DOCTYPE html>
+${html}`;
+    } else {
+      html = `<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body class="antialiased">
+${html}
+</body>
+</html>`;
+    }
+  }
+  const style = getPageDesignStyleById(params.styleId);
+  const headInjections = [];
+  if (!/cdn\.tailwindcss\.com/i.test(html)) {
+    headInjections.push(`<script src="https://cdn.tailwindcss.com"></script>`);
+  }
+  if (!/fonts\.googleapis\.com/i.test(html)) {
+    headInjections.push(
+      `<link rel="preconnect" href="https://fonts.googleapis.com">`,
+      `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>`,
+      `<link href="${escapeHtmlAttr(style.googleFontsUrl)}" rel="stylesheet">`
+    );
+  }
+  if (!/<title>/i.test(html)) {
+    headInjections.push(`<title>${escapeHtmlAttr(params.seoTitle)}</title>`);
+  }
+  if (!/name=["']description["']/i.test(html)) {
+    headInjections.push(`<meta name="description" content="${escapeHtmlAttr(params.seoDescription)}">`);
+  }
+  const ga4Clean = params.page.ga4Id?.trim() || "";
+  if (ga4Clean && /^[A-Z0-9-]{4,32}$/i.test(ga4Clean) && !html.includes(ga4Clean)) {
+    headInjections.push(
+      `<script async src="https://www.googletagmanager.com/gtag/js?id=${escapeHtmlAttr(ga4Clean)}"></script>`,
+      `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${escapeHtmlAttr(ga4Clean)}');</script>`
+    );
+  }
+  const pixelClean = params.page.metaPixelId?.trim() || "";
+  if (pixelClean && /^\d{6,24}$/.test(pixelClean) && !html.includes(pixelClean)) {
+    headInjections.push(
+      `<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${escapeHtmlAttr(pixelClean)}');fbq('track','PageView');</script>`
+    );
+  }
+  if (!/prefers-reduced-motion/i.test(html)) {
+    headInjections.push(
+      `<style>@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important;scroll-behavior:auto !important;}}</style>`
+    );
+  }
+  if (headInjections.length > 0 && /<\/head>/i.test(html)) {
+    html = html.replace(/<\/head>/i, `  ${headInjections.join("\n  ")}
+</head>`);
+  }
+  html = html.replace(/<!-- NOVACONTENT_RUNTIME_SHIM_START -->[\s\S]*?<!-- NOVACONTENT_RUNTIME_SHIM_END -->/gi, "");
+  const idx = params.allPages.findIndex((p) => p.id === params.page.id);
+  const nextSlug = params.allPages[idx + 1]?.slug || "";
+  const knownSlugsJson = JSON.stringify(
+    params.allPages.map((p) => ({ id: p.id, slug: p.slug }))
+  );
+  const runtimeShim = `<!-- NOVACONTENT_RUNTIME_SHIM_START -->
+<script>
+(function(){
+  var KNOWN_PAGES = ${knownSlugsJson};
+  var DEFAULT_NEXT = ${JSON.stringify(nextSlug)};
+  var PAGE_PATH = ${JSON.stringify(params.page.slug || "/")};
+  var isSrcDocPreview = window.location.protocol === 'about:' || window.location.href.indexOf('srcdoc') !== -1;
+
+  function resolveSlugFromLocation() {
+    var m = window.location.pathname.match(/^\\/site\\/([^\\/]+)/);
+    return m ? m[1] : (window.__NOVA_SITE_SLUG__ || '');
+  }
+
+  function findFunnelPageByHref(href) {
+    if (!href) return null;
+    var clean = href.split('#')[0].split('?')[0];
+    if (!clean) return null;
+    return KNOWN_PAGES.find(function(p){ return p.slug === clean || ('/' + p.id) === clean; }) || null;
+  }
+
+  document.addEventListener('click', function(e){
+    var anchor = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!anchor) return;
+    var href = anchor.getAttribute('href') || '';
+    if (href.charAt(0) === '#') {
+      var targetId = href.slice(1);
+      var el = targetId ? document.getElementById(targetId) : null;
+      if (el) { e.preventDefault(); el.scrollIntoView({ behavior: 'smooth' }); }
+      return;
+    }
+    if (isSrcDocPreview) {
+      var matched = findFunnelPageByHref(href);
+      if (matched) {
+        e.preventDefault();
+        window.parent.postMessage({ type: 'nova-preview-navigate', pageId: matched.id, slug: matched.slug }, '*');
+      }
+    }
+  });
+
+  var forms = document.querySelectorAll('form');
+  forms.forEach(function(form){
+    if (form.dataset.novaShimBound === 'true') return;
+    var hasEmail = Boolean(form.querySelector('input[type="email"], input[name*="email" i]'));
+    var isMarked = form.getAttribute('data-nova-lead-form') === 'true';
+    if (!hasEmail && !isMarked) return;
+    form.dataset.novaShimBound = 'true';
+    form.addEventListener('submit', function(e){
+      e.preventDefault();
+      var nameEl = form.querySelector('input[name="name"], input[name*="name" i], input[type="text"]');
+      var emailEl = form.querySelector('input[type="email"], input[name*="email" i]');
+      var companyEl = form.querySelector('input[name="company"], input[name*="company" i]');
+      var emailVal = emailEl ? String(emailEl.value || '').trim() : '';
+      if (!emailVal || emailVal.indexOf('@') === -1) {
+        if (emailEl) { emailEl.focus(); emailEl.reportValidity && emailEl.reportValidity(); }
+        return;
+      }
+      var btn = form.querySelector('button[type="submit"], input[type="submit"]');
+      var origText = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Confirming...'; }
+      var statusEl = form.querySelector('[data-nova-status]');
+      if (!statusEl) {
+        statusEl = document.createElement('div');
+        statusEl.setAttribute('data-nova-status', 'true');
+        statusEl.style.marginTop = '10px';
+        statusEl.style.fontSize = '13px';
+        statusEl.style.fontWeight = '600';
+        statusEl.style.color = '#10B981';
+        form.appendChild(statusEl);
+      }
+      var nextHref = form.getAttribute('data-nova-next') || form.getAttribute('action') || DEFAULT_NEXT;
+      var siteSlug = form.getAttribute('data-nova-site-slug') || resolveSlugFromLocation();
+
+      if (isSrcDocPreview || !siteSlug) {
+        statusEl.textContent = 'Confirmed! Entry recorded.';
+        statusEl.classList.remove('hidden');
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+        window.parent.postMessage({ type: 'nova-preview-lead-submitted', email: emailVal }, '*');
+        if (nextHref && nextHref !== '#') {
+          var nextMatch = findFunnelPageByHref(nextHref);
+          if (nextMatch) {
+            setTimeout(function(){
+              window.parent.postMessage({ type: 'nova-preview-navigate', pageId: nextMatch.id, slug: nextMatch.slug }, '*');
+            }, 600);
+          }
+        }
+        return;
+      }
+
+      fetch('/api/domains/public/lead', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          siteSlug: siteSlug,
+          pagePath: form.getAttribute('data-nova-page-path') || PAGE_PATH,
+          name: nameEl ? String(nameEl.value || 'Visitor').trim() : 'Visitor',
+          email: emailVal,
+          company: companyEl ? String(companyEl.value || '').trim() : undefined
+        })
+      }).then(function(r){ return r.json(); }).then(function(data){
+        statusEl.textContent = data && data.success ? 'Confirmed! Redirecting...' : (data.error || 'Submitted.');
+        statusEl.classList.remove('hidden');
+        if (nextHref && nextHref !== '#') {
+          setTimeout(function(){ window.location.href = nextHref; }, 450);
+        }
+      }).catch(function(){
+        statusEl.textContent = 'Confirmed!';
+        if (nextHref && nextHref !== '#') window.location.href = nextHref;
+      }).finally(function(){
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+      });
+    });
+  });
+
+  var icsBtns = document.querySelectorAll('button[data-nova-ics-title]');
+  icsBtns.forEach(function(btn){
+    if (btn.dataset.novaIcsBound === 'true') return;
+    btn.dataset.novaIcsBound = 'true';
+    btn.addEventListener('click', function(){
+      var title = btn.getAttribute('data-nova-ics-title') || 'Live Session';
+      var desc = btn.getAttribute('data-nova-ics-desc') || 'Scheduled Session';
+      var start = new Date(Date.now() + 48 * 3600 * 1000);
+      var end = new Date(start.getTime() + 45 * 60 * 1000);
+      var fmt = function(d){ return d.toISOString().replace(/[-:]/g, '').replace(/\\.\\d{3}Z$/, 'Z'); };
+      var ics = [
+        'BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT',
+        'DTSTART:' + fmt(start), 'DTEND:' + fmt(end),
+        'SUMMARY:' + title, 'DESCRIPTION:' + desc,
+        'END:VEVENT','END:VCALENDAR'
+      ].join('\\r\\n');
+      var blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'session-invite.ics';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  });
+})();
+</script>
+<!-- NOVACONTENT_RUNTIME_SHIM_END -->`;
+  if (/<\/body>/i.test(html)) {
+    html = html.replace(/<\/body>/i, `${runtimeShim}
+</body>`);
+  } else {
+    html = `${html}
+${runtimeShim}`;
+  }
+  return html;
+}
+async function generatePageSynthesisJsonWithFallback(params) {
+  if (params.gemini) {
+    try {
+      const response = await withTimeout(
+        params.gemini.models.generateContent({
+          model: SYNTHESIS_MODEL,
+          contents: params.prompt,
+          config: {
+            systemInstruction: params.systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type2.OBJECT,
+              properties: {
+                html: { type: Type2.STRING },
+                seoTitle: { type: Type2.STRING },
+                seoDescription: { type: Type2.STRING },
+                designHighlights: { type: Type2.STRING }
+              },
+              required: ["html", "seoTitle", "seoDescription", "designHighlights"]
+            }
+          }
+        }),
+        GEMINI_SYNTHESIS_TIMEOUT_MS,
+        "AI page synthesis timed out. Please retry."
+      );
+      const rawText = (response.text || "").trim();
+      if (rawText) {
+        const parsed = parseJsonStrict(rawText);
+        if (parsed.html && parsed.html.trim().length >= 250) {
+          return parsed;
+        }
+      }
+      if (!hasOpenAIApiKey()) {
+        if (!rawText) {
+          const emptyErr = new Error("AI returned an empty response. Please try generating again.");
+          emptyErr.statusCode = 422;
+          throw emptyErr;
+        }
+        return parseJsonStrict(rawText);
+      }
+      console.warn(`[PAGE STUDIO] Gemini returned incomplete HTML during ${params.actionLabel}; falling back to OpenAI.`);
+    } catch (geminiErr) {
+      if (!hasOpenAIApiKey()) {
+        throw geminiErr;
+      }
+      console.warn(
+        `[PAGE STUDIO] Gemini ${params.actionLabel} fallback -> OpenAI:`,
+        geminiErr instanceof Error ? geminiErr.message : String(geminiErr)
+      );
+    }
+  }
+  const openAiPrompt = `${params.prompt}
+
+Respond strictly with a single valid JSON object containing exact string keys: "html", "seoTitle", "seoDescription", "designHighlights".`;
+  try {
+    return await withTimeout(
+      generateOpenAIJson({
+        systemInstruction: params.systemInstruction,
+        prompt: openAiPrompt,
+        model: "gpt-4o",
+        temperature: 0.65,
+        maxTokens: 12e3
+      }),
+      GEMINI_SYNTHESIS_TIMEOUT_MS,
+      "AI page synthesis timed out. Please retry."
+    );
+  } catch (gpt4oErr) {
+    console.warn(
+      `[PAGE STUDIO] OpenAI gpt-4o fallback -> gpt-4o-mini (${params.actionLabel}):`,
+      gpt4oErr?.message || String(gpt4oErr)
+    );
+    return await withTimeout(
+      generateOpenAIJson({
+        systemInstruction: params.systemInstruction,
+        prompt: openAiPrompt,
+        model: "gpt-4o-mini",
+        temperature: 0.65,
+        maxTokens: 12e3
+      }),
+      GEMINI_SYNTHESIS_TIMEOUT_MS,
+      "AI page synthesis timed out. Please retry."
+    );
+  }
+}
+async function executeSynthesize(uid, data, deps, ai) {
+  const cost = 5;
+  try {
+    const { masterPrompt, styleId, context, page, allPages, destinationLinks } = data;
+    const style = getPageDesignStyleById(styleId);
+    const prompt = [
+      masterPrompt,
+      "",
+      "CRITICAL TECHNICAL REQUIREMENTS FOR HTML OUTPUT:",
+      `- Include <link href="${style.googleFontsUrl}" rel="stylesheet"> in <head> and configure Tailwind/CSS font families to use '${style.displayFont}' for headings, '${style.bodyFont}' for body copy, and '${style.monoFont}' for metrics/mono.`,
+      `- Ensure above-the-fold hero is immediately visible at opacity: 1 on initial render (do NOT hide the hero behind scroll reveal).`,
+      destinationLinks?.paystackUrl ? `- Paystack Checkout Link to attach to payment buttons: ${destinationLinks.paystackUrl}` : "",
+      destinationLinks?.paypalUrl ? `- PayPal Checkout Link to attach to payment buttons: ${destinationLinks.paypalUrl}` : "",
+      destinationLinks?.destinationUrl ? `- Custom Destination Link: ${destinationLinks.destinationUrl}` : "",
+      "- Make sure the page is rich, complete from <header> to <footer>, responsive on mobile (390px) through desktop (1440px), and contains zero placeholder copy."
+    ].filter(Boolean).join("\n");
+    const result = await generatePageSynthesisJsonWithFallback({
+      gemini: ai,
+      systemInstruction: SYNTHESIS_SYSTEM_INSTRUCTION,
+      prompt,
+      actionLabel: "synthesis"
+    });
+    if (!result.html || result.html.trim().length < 250) {
+      return {
+        status: 422,
+        body: {
+          success: false,
+          error: "INVALID_HTML_OUTPUT",
+          message: "Generated page HTML was incomplete. Please try again."
+        }
+      };
+    }
+    const seoTitle = String(
+      result.seoTitle || `${context.businessName} \u2014 ${page.name}`
+    ).slice(0, 140);
+    const seoDescription = String(
+      result.seoDescription || page.goal || context.valueProposition
+    ).slice(0, 280);
+    const finalHtml = finalizeSynthesizedHtml({
+      rawHtml: result.html,
+      styleId,
+      seoTitle,
+      seoDescription,
+      page,
+      allPages
+    });
+    const deduction = await deps.performCreditDeduction(uid, cost, {
+      endpoint: "/api/page-architect/studio/synthesize-page",
+      action: "page_studio_synthesize"
+    });
+    return {
+      status: 200,
+      remainingCredits: deduction.remaining,
+      body: {
+        success: true,
+        html: finalHtml,
+        seoTitle,
+        seoDescription,
+        designHighlights: String(
+          result.designHighlights || `Built ${style.name} interactive page for ${page.name}.`
+        ).slice(0, 360),
+        styleId,
+        remainingCredits: deduction.remaining
+      }
+    };
+  } catch (err) {
+    if (!ai && hasOpenAIApiKey()) {
+      const mappedOai = mapOpenAIErrorStatus(err, "PAGE STUDIO OPENAI");
+      return {
+        status: mappedOai.status,
+        body: {
+          success: false,
+          error: mappedOai.code,
+          message: mappedOai.message
+        }
+      };
+    }
+    const mapped = mapGeminiErrorStatus2(err);
+    return {
+      status: mapped.status,
+      body: {
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      }
+    };
+  }
+}
+async function executeRefine(uid, data, deps, ai) {
+  const cost = 2;
+  try {
+    const { currentHtml, instruction, styleId, context, page, allPages, history } = data;
+    const style = getPageDesignStyleById(styleId);
+    const cleanExistingHtml = currentHtml.replace(/<!-- NOVACONTENT_RUNTIME_SHIM_START -->[\s\S]*?<!-- NOVACONTENT_RUNTIME_SHIM_END -->/gi, "").trim();
+    const prompt = [
+      `REFINE EXISTING INTERACTIVE PAGE FOR "${context.businessName}" (${page.name} \xB7 ${page.slug})`,
+      `Target Style System: ${style.name} (${style.tagline})`,
+      `Fonts: Display '${style.displayFont}', Body '${style.bodyFont}', Mono '${style.monoFont}' (URL: ${style.googleFontsUrl})`,
+      `Palette: bg ${style.palettePreview.bg}, surface ${style.palettePreview.surface}, text ${style.palettePreview.text}, accent ${style.palettePreview.accent}`,
+      history.length > 0 ? `Recent Refinement History:
+${history.map((h) => `- ${h.instruction}`).join("\n")}` : "",
+      "",
+      `USER REFINEMENT INSTRUCTION (APPLY THIS SURGICALLY WHILE KEEPING ALL WORKING SECTIONS & INTERACTIVITY INTACT):`,
+      instruction,
+      "",
+      `CURRENT HTML DOCUMENT TO UPDATE:`,
+      cleanExistingHtml
+    ].filter(Boolean).join("\n");
+    const result = await generatePageSynthesisJsonWithFallback({
+      gemini: ai,
+      systemInstruction: `${SYNTHESIS_SYSTEM_INSTRUCTION}
+When refining an existing HTML document, preserve existing quality sections, Brand Kit URLs, forms, and interactive JS widgets unless the user asks to replace or redesign them. Return the complete updated HTML5 document inside the JSON "html" field.`,
+      prompt,
+      actionLabel: "refinement"
+    });
+    if (!result.html || result.html.trim().length < 250) {
+      return {
+        status: 422,
+        body: {
+          success: false,
+          error: "INVALID_HTML_OUTPUT",
+          message: "Refined HTML was incomplete. Please try again."
+        }
+      };
+    }
+    const seoTitle = String(
+      result.seoTitle || `${context.businessName} \u2014 ${page.name}`
+    ).slice(0, 140);
+    const seoDescription = String(
+      result.seoDescription || page.goal || context.valueProposition
+    ).slice(0, 280);
+    const finalHtml = finalizeSynthesizedHtml({
+      rawHtml: result.html,
+      styleId,
+      seoTitle,
+      seoDescription,
+      page,
+      allPages
+    });
+    const deduction = await deps.performCreditDeduction(uid, cost, {
+      endpoint: "/api/page-architect/studio/refine-page",
+      action: "page_studio_refine"
+    });
+    return {
+      status: 200,
+      remainingCredits: deduction.remaining,
+      body: {
+        success: true,
+        html: finalHtml,
+        seoTitle,
+        seoDescription,
+        designHighlights: String(
+          result.designHighlights || `Applied refinement: ${instruction.slice(0, 80)}`
+        ).slice(0, 360),
+        styleId,
+        remainingCredits: deduction.remaining
+      }
+    };
+  } catch (err) {
+    if (!ai && hasOpenAIApiKey()) {
+      const mappedOai = mapOpenAIErrorStatus(err, "PAGE STUDIO REFINE OPENAI");
+      return {
+        status: mappedOai.status,
+        body: {
+          success: false,
+          error: mappedOai.code,
+          message: mappedOai.message
+        }
+      };
+    }
+    const mapped = mapGeminiErrorStatus2(err);
+    return {
+      status: mapped.status,
+      body: {
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      }
+    };
+  }
+}
+function createPageSynthesisRouter(deps) {
+  const router = Router6();
+  router.get("/jobs/:jobId", requireAuth, (req, res) => {
+    pruneExpiredSynthesisJobs();
+    const jobId = String(req.params.jobId || "").trim();
+    const job = synthesisJobs.get(jobId);
+    if (!job) {
+      return res.status(404).json({
+        success: false,
+        error: "JOB_NOT_FOUND",
+        message: "Synthesis job not found or expired."
+      });
+    }
+    if (job.uid !== req.auth.uid) {
+      return res.status(403).json({
+        success: false,
+        error: "FORBIDDEN",
+        message: "Access denied for this synthesis job."
+      });
+    }
+    res.setHeader("Cache-Control", "no-store");
+    if (job.status === "running") {
+      return res.json({
+        success: true,
+        status: "running",
+        elapsedMs: Date.now() - job.createdAt
+      });
+    }
+    if (job.status === "completed") {
+      return res.json({
+        success: true,
+        status: "completed",
+        result: job.result
+      });
+    }
+    return res.json({
+      success: true,
+      status: "failed",
+      httpStatus: job.httpStatus || 500,
+      error: job.error || "AI_PROVIDER_ERROR",
+      message: job.message || "Interactive page synthesis failed."
+    });
+  });
+  router.post("/synthesize-page", requireAuth, async (req, res) => {
+    const parsed = SynthesizePageSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: parsed.error.errors[0]?.message || "Invalid Prompt Studio request payload."
+      });
+    }
+    const uid = req.auth.uid;
+    const cost = 5;
+    try {
+      const available = await deps.getUserAvailableCredits(uid);
+      if (available < cost) {
+        return res.status(402).json({
+          success: false,
+          error: "INSUFFICIENT_CREDITS",
+          required: cost,
+          available,
+          message: `Insufficient credits. Generating an interactive page requires ${cost} credits, and you have ${available} remaining.`
+        });
+      }
+      const { gemini } = ensureAtLeastOneAiProvider();
+      if (parsed.data.asyncJob) {
+        pruneExpiredSynthesisJobs();
+        const jobId = `psjob_${crypto8.randomUUID()}`;
+        const now = Date.now();
+        const job = {
+          id: jobId,
+          uid,
+          kind: "synthesize",
+          status: "running",
+          createdAt: now,
+          updatedAt: now
+        };
+        synthesisJobs.set(jobId, job);
+        void (async () => {
+          const outcome2 = await executeSynthesize(uid, parsed.data, deps, gemini);
+          job.updatedAt = Date.now();
+          if (outcome2.status === 200 && outcome2.body.success) {
+            job.status = "completed";
+            job.result = outcome2.body;
+          } else {
+            job.status = "failed";
+            job.httpStatus = outcome2.status;
+            job.error = String(outcome2.body.error || "AI_PROVIDER_ERROR");
+            job.message = String(outcome2.body.message || "Interactive page synthesis failed.");
+          }
+        })();
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(202).json({
+          success: true,
+          async: true,
+          jobId,
+          status: "running"
+        });
+      }
+      const outcome = await executeSynthesize(uid, parsed.data, deps, gemini);
+      if (typeof outcome.remainingCredits === "number") {
+        res.setHeader("X-User-Remaining-Credits", outcome.remainingCredits.toString());
+        res.setHeader("Access-Control-Expose-Headers", "X-User-Remaining-Credits");
+      }
+      return res.status(outcome.status).json(outcome.body);
+    } catch (err) {
+      const mapped = mapGeminiErrorStatus2(err);
+      return res.status(mapped.status).json({
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      });
+    }
+  });
+  router.post("/refine-page", requireAuth, async (req, res) => {
+    const parsed = RefinePageSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: parsed.error.errors[0]?.message || "Invalid refinement payload."
+      });
+    }
+    const uid = req.auth.uid;
+    const cost = 2;
+    try {
+      const available = await deps.getUserAvailableCredits(uid);
+      if (available < cost) {
+        return res.status(402).json({
+          success: false,
+          error: "INSUFFICIENT_CREDITS",
+          required: cost,
+          available,
+          message: `Insufficient credits. Refining a page requires ${cost} credits, and you have ${available} remaining.`
+        });
+      }
+      const { gemini } = ensureAtLeastOneAiProvider();
+      if (parsed.data.asyncJob) {
+        pruneExpiredSynthesisJobs();
+        const jobId = `psjob_${crypto8.randomUUID()}`;
+        const now = Date.now();
+        const job = {
+          id: jobId,
+          uid,
+          kind: "refine",
+          status: "running",
+          createdAt: now,
+          updatedAt: now
+        };
+        synthesisJobs.set(jobId, job);
+        void (async () => {
+          const outcome2 = await executeRefine(uid, parsed.data, deps, gemini);
+          job.updatedAt = Date.now();
+          if (outcome2.status === 200 && outcome2.body.success) {
+            job.status = "completed";
+            job.result = outcome2.body;
+          } else {
+            job.status = "failed";
+            job.httpStatus = outcome2.status;
+            job.error = String(outcome2.body.error || "AI_PROVIDER_ERROR");
+            job.message = String(outcome2.body.message || "Interactive page refinement failed.");
+          }
+        })();
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(202).json({
+          success: true,
+          async: true,
+          jobId,
+          status: "running"
+        });
+      }
+      const outcome = await executeRefine(uid, parsed.data, deps, gemini);
+      if (typeof outcome.remainingCredits === "number") {
+        res.setHeader("X-User-Remaining-Credits", outcome.remainingCredits.toString());
+        res.setHeader("Access-Control-Expose-Headers", "X-User-Remaining-Credits");
+      }
+      return res.status(outcome.status).json(outcome.body);
+    } catch (err) {
+      const mapped = mapGeminiErrorStatus2(err);
+      return res.status(mapped.status).json({
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      });
+    }
+  });
+  return router;
+}
+var SYNTHESIS_MODEL, GEMINI_SYNTHESIS_TIMEOUT_MS, JOB_TTL_MS, MAX_JOBS_STORED, synthesisJobs, StyleIdEnum, ContextInputSchema, PageInputSchema, FunnelRefSchema, DestinationLinksSchema, SynthesizePageSchema, RefinePageSchema, SYNTHESIS_SYSTEM_INSTRUCTION;
+var init_pageSynthesisRoutes = __esm({
+  "server/routes/pageSynthesisRoutes.ts"() {
+    init_authMiddleware();
+    init_pageDesignStyles();
+    init_openaiClient();
+    SYNTHESIS_MODEL = "gemini-4-hydrogen";
+    GEMINI_SYNTHESIS_TIMEOUT_MS = 75e3;
+    JOB_TTL_MS = 10 * 60 * 1e3;
+    MAX_JOBS_STORED = 200;
+    synthesisJobs = /* @__PURE__ */ new Map();
+    StyleIdEnum = z6.enum([
+      "obsidian_bento",
+      "editorial_luxury",
+      "swiss_precision",
+      "warm_organic",
+      "direct_response_vsl",
+      "kinetic_showcase"
+    ]);
+    ContextInputSchema = z6.object({
+      projectId: z6.string().max(128).optional().default("proj_default"),
+      businessName: z6.string().trim().min(1).max(200),
+      industryNiche: z6.string().max(240).optional().default("B2B SaaS"),
+      tagline: z6.string().max(400).optional().default(""),
+      targetAudience: z6.string().max(800).optional().default("Founders & Operators"),
+      coreOffer: z6.string().max(800).optional().default("Flagship Growth System"),
+      valueProposition: z6.string().max(1200).optional().default(""),
+      positioning: z6.string().max(1200).optional().default(""),
+      pricePoint: z6.string().max(160).optional().default("$97"),
+      brandTone: z6.string().max(240).optional().default("Sharp, editorial, conversion-driven"),
+      primaryCta: z6.string().max(160).optional().default("Get Started"),
+      guarantee: z6.string().max(500).optional().default("30-Day Guarantee"),
+      colors: z6.object({
+        primary: z6.string().max(32).optional(),
+        secondary: z6.string().max(32).optional(),
+        accent: z6.string().max(32).optional(),
+        background: z6.string().max(32).optional(),
+        text: z6.string().max(32).optional()
+      }).optional(),
+      brandAssets: z6.object({
+        logoUrl: z6.string().max(25e4).optional().default(""),
+        heroUrl: z6.string().max(25e4).optional().default(""),
+        featureUrl: z6.string().max(25e4).optional().default(""),
+        lifestyleUrl: z6.string().max(25e4).optional().default("")
+      }).optional()
+    });
+    PageInputSchema = z6.object({
+      id: z6.string().min(1).max(128),
+      name: z6.string().min(1).max(200),
+      slug: z6.string().min(1).max(200),
+      type: z6.enum([
+        "landing",
+        "optin",
+        "checkout",
+        "upsell",
+        "thank_you",
+        "webinar_registration",
+        "webinar_confirmation",
+        "webinar_replay",
+        "product_sales"
+      ]),
+      goal: z6.string().max(800).optional().default(""),
+      summary: z6.string().max(1e3).optional().default(""),
+      ga4Id: z6.string().max(64).optional().default(""),
+      metaPixelId: z6.string().max(64).optional().default("")
+    });
+    FunnelRefSchema = z6.object({
+      id: z6.string(),
+      name: z6.string(),
+      slug: z6.string(),
+      type: z6.string()
+    });
+    DestinationLinksSchema = z6.object({
+      primaryProvider: z6.string().optional().default("internal"),
+      destinationUrl: z6.string().max(600).optional().default(""),
+      paystackUrl: z6.string().max(600).optional().default(""),
+      paypalUrl: z6.string().max(600).optional().default(""),
+      openInNewTab: z6.boolean().optional().default(true)
+    }).optional();
+    SynthesizePageSchema = z6.object({
+      masterPrompt: z6.string().trim().min(20).max(14e3),
+      styleId: StyleIdEnum.optional().default("obsidian_bento"),
+      context: ContextInputSchema,
+      page: PageInputSchema,
+      allPages: z6.array(FunnelRefSchema).max(20).optional().default([]),
+      destinationLinks: DestinationLinksSchema,
+      asyncJob: z6.boolean().optional().default(false)
+    });
+    RefinePageSchema = z6.object({
+      currentHtml: z6.string().trim().min(100).max(25e4),
+      instruction: z6.string().trim().min(2).max(2e3),
+      styleId: StyleIdEnum.optional().default("obsidian_bento"),
+      context: ContextInputSchema,
+      page: PageInputSchema,
+      allPages: z6.array(FunnelRefSchema).max(20).optional().default([]),
+      destinationLinks: DestinationLinksSchema,
+      history: z6.array(
+        z6.object({
+          instruction: z6.string().max(500),
+          timestamp: z6.string().max(80)
+        })
+      ).max(8).optional().default([]),
+      asyncJob: z6.boolean().optional().default(false)
+    });
+    SYNTHESIS_SYSTEM_INSTRUCTION = `You are a Principal Product Designer & Front-End Architect crafting bespoke, production-grade interactive web pages (at the craft level of top Lovable / Linear / Stripe / Aesop studio launches).
+
+CRITICAL ARCHITECTURAL & VISUAL RULES:
+1. Build a COMPLETE standalone HTML5 document (<!DOCTYPE html> ... </html>) styled with Tailwind CSS CDN (<script src="https://cdn.tailwindcss.com"></script>) and the exact Google Fonts <link> requested in the style specification.
+2. Follow the SELECTED ARCHITECTURAL STYLE faithfully (palette, light vs dark ground, display + body + mono font pairing, layout geometry, spacing rhythm). Never default to generic purple SaaS gradients, Inter/Roboto fonts, or repetitive 3-box layouts.
+3. ZERO AI-SLOP & ZERO PILL CLUTTER:
+   - Never wrap static metadata (categories, read times, tags, feature chips) inside rounded pill capsules; render metadata cleanly with middle-dot separators ("Category \xB7 4 min \xB7 2026").
+   - Never prefix titles with fake code-comment syntax ("// 01_", ">_", "INIT_"). Use natural prose or clean "01. Title" numbering.
+   - Never use thick border-l-4 accent borders on cards or callouts.
+   - Never invent fake system telemetry bars ("STATUS: ONLINE // 1.2ms") or arbitrary scores ("98/100 AI SCORE").
+   - Ensure strict WCAG AA contrast everywhere: never put muted dark text on dark surfaces or pale text on white backgrounds.
+4. REAL BRAND GROUNDING:
+   - Use ONLY the business name, offer, audience, price, differentiators, and real Brand Kit image URLs from the brief. Never output "Acme", "Alex Rivera", "Lorem ipsum", or SaaS clich\xE9 verbs ("supercharge", "empower", "unlock", "elevate", "unleash", "revolutionize", "seamless", "game-changer").
+   - For any <img> tag using a provided Brand Kit URL, add an onerror fallback style/attribute so broken links never leave ugly broken icons, and frame visuals cleanly with object-cover.
+5. GENUINE VANILLA JAVASCRIPT INTERACTIVITY (REQUIRED \u2014 AT LEAST 3 WORKING CONTROLS):
+   - Every generated page MUST include clean, bug-free, self-contained Vanilla JS inside <script> tags implementing real interactive UX:
+     a) Sticky navigation bar with mobile menu drawer toggle + smooth section scrolling.
+     b) At least TWO bespoke interactive widgets matching the page & style (e.g., an interactive ROI/Savings range slider updating computed numbers live, interactive multi-tab mechanism/curriculum explorer, monthly vs annual pricing toggle, interactive readiness/fit selector, or interactive webinar chapter timestamp switcher).
+     c) Smooth FAQ accordion with accessible aria-expanded attributes.
+     d) IntersectionObserver scroll-reveal animation (only opacity/transform, never hiding above-the-fold hero content!).
+6. FUNNEL WIRING:
+   - Any lead capture form MUST have class/attributes so users can type name + email and submit cleanly.
+   - Checkout / next-step CTA buttons MUST link cleanly to the specified next funnel step slug or provided Paystack/PayPal/custom destination URLs.
+7. Keep the HTML clean, high-craft, and concise (target roughly 12,000-24,000 characters total: avoid redundant nested wrapper divs, unused CSS, or verbose HTML comments) so synthesis stays fast and responsive.
+8. Output strict JSON matching the schema with keys: html, seoTitle, seoDescription, designHighlights.`;
+  }
+});
+
 // server/routes/adCreativeRoutes.ts
 var adCreativeRoutes_exports = {};
 __export(adCreativeRoutes_exports, {
   createAdCreativeRouter: () => createAdCreativeRouter
 });
-import { Router as Router6 } from "express";
-import { z as z6 } from "zod";
+import { Router as Router7 } from "express";
+import { z as z7 } from "zod";
 function isValidHex(color) {
   return typeof color === "string" && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(color.trim());
 }
@@ -11415,7 +12603,7 @@ function buildContextPrompt(ctx) {
   ].filter(Boolean).join("\n");
 }
 function createAdCreativeRouter(deps) {
-  const router = Router6();
+  const router = Router7();
   router.post("/generate", requireAuth, async (req, res) => {
     const parsed = GenerateCreativesRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -11708,59 +12896,59 @@ var init_adCreativeRoutes = __esm({
     init_authMiddleware();
     init_openaiClient();
     AD_TEXT_MODEL = "gpt-4o-mini";
-    ContextSchema2 = z6.object({
-      projectId: z6.string().max(128).optional().default("proj_default"),
-      businessName: z6.string().min(1).max(160),
-      industryNiche: z6.string().max(160).optional().default("B2B SaaS"),
-      tagline: z6.string().max(240).optional().default(""),
-      targetAudience: z6.string().max(240).optional().default("Founders & Operators"),
-      coreOffer: z6.string().max(300).optional().default("Growth Platform"),
-      valueProposition: z6.string().max(400).optional().default(""),
-      positioning: z6.string().max(400).optional().default(""),
-      painPoints: z6.array(z6.string().max(240)).max(8).optional().default([]),
-      differentiators: z6.array(z6.string().max(240)).max(8).optional().default([]),
-      pricePoint: z6.string().max(80).optional().default("$97/mo"),
-      brandTone: z6.string().max(160).optional().default("Direct, editorial, conversion-focused"),
-      primaryCta: z6.string().max(80).optional().default("Get Started"),
-      guarantee: z6.string().max(240).optional().default("30-Day Guarantee"),
-      cofounderDecisions: z6.array(z6.string().max(300)).max(8).optional().default([]),
-      brandColors: z6.object({
-        primary: z6.string().max(32).optional(),
-        secondary: z6.string().max(32).optional(),
-        accent: z6.string().max(32).optional()
+    ContextSchema2 = z7.object({
+      projectId: z7.string().max(128).optional().default("proj_default"),
+      businessName: z7.string().min(1).max(160),
+      industryNiche: z7.string().max(160).optional().default("B2B SaaS"),
+      tagline: z7.string().max(240).optional().default(""),
+      targetAudience: z7.string().max(240).optional().default("Founders & Operators"),
+      coreOffer: z7.string().max(300).optional().default("Growth Platform"),
+      valueProposition: z7.string().max(400).optional().default(""),
+      positioning: z7.string().max(400).optional().default(""),
+      painPoints: z7.array(z7.string().max(240)).max(8).optional().default([]),
+      differentiators: z7.array(z7.string().max(240)).max(8).optional().default([]),
+      pricePoint: z7.string().max(80).optional().default("$97/mo"),
+      brandTone: z7.string().max(160).optional().default("Direct, editorial, conversion-focused"),
+      primaryCta: z7.string().max(80).optional().default("Get Started"),
+      guarantee: z7.string().max(240).optional().default("30-Day Guarantee"),
+      cofounderDecisions: z7.array(z7.string().max(300)).max(8).optional().default([]),
+      brandColors: z7.object({
+        primary: z7.string().max(32).optional(),
+        secondary: z7.string().max(32).optional(),
+        accent: z7.string().max(32).optional()
       }).optional()
     });
-    GenerateCreativesRequestSchema = z6.object({
+    GenerateCreativesRequestSchema = z7.object({
       context: ContextSchema2,
-      formatPlacement: z6.string().min(1).max(120),
-      preferredRatio: z6.enum(["1:1", "9:16", "1.91:1", "16:9", "2:3", "4:5"]).optional().default("1:1"),
-      objective: z6.string().min(1).max(160),
-      visualDirection: z6.string().min(1).max(160),
-      selectedAssetTags: z6.array(z6.string().max(64)).max(12).optional().default([]),
-      creativeBrief: z6.string().max(600).optional().default(""),
-      targetLandingUrl: z6.string().max(400).optional().default("")
+      formatPlacement: z7.string().min(1).max(120),
+      preferredRatio: z7.enum(["1:1", "9:16", "1.91:1", "16:9", "2:3", "4:5"]).optional().default("1:1"),
+      objective: z7.string().min(1).max(160),
+      visualDirection: z7.string().min(1).max(160),
+      selectedAssetTags: z7.array(z7.string().max(64)).max(12).optional().default([]),
+      creativeBrief: z7.string().max(600).optional().default(""),
+      targetLandingUrl: z7.string().max(400).optional().default("")
     });
-    TweakCreativeRequestSchema = z6.object({
+    TweakCreativeRequestSchema = z7.object({
       context: ContextSchema2,
-      prompt: z6.string().trim().min(2).max(800),
-      concept: z6.object({
-        id: z6.string().max(128),
-        title: z6.string().max(160),
-        format: z6.string().max(24),
-        styleType: z6.string().max(64).optional().default("full_bleed"),
-        eyebrow: z6.string().max(120).optional().default(""),
-        headline: z6.string().max(300),
-        subheadline: z6.string().max(600),
-        proofPoints: z6.array(z6.string().max(180)).max(6).optional().default([]),
-        ctaText: z6.string().max(100),
-        badgeText: z6.string().max(100).optional().default(""),
-        scrimDarkness: z6.number().min(0).max(100).optional().default(70),
-        primaryAdText: z6.string().max(1200).optional().default(""),
-        palette: z6.object({
-          primary: z6.string().max(32),
-          accent: z6.string().max(32),
-          bg: z6.string().max(32),
-          text: z6.string().max(32)
+      prompt: z7.string().trim().min(2).max(800),
+      concept: z7.object({
+        id: z7.string().max(128),
+        title: z7.string().max(160),
+        format: z7.string().max(24),
+        styleType: z7.string().max(64).optional().default("full_bleed"),
+        eyebrow: z7.string().max(120).optional().default(""),
+        headline: z7.string().max(300),
+        subheadline: z7.string().max(600),
+        proofPoints: z7.array(z7.string().max(180)).max(6).optional().default([]),
+        ctaText: z7.string().max(100),
+        badgeText: z7.string().max(100).optional().default(""),
+        scrimDarkness: z7.number().min(0).max(100).optional().default(70),
+        primaryAdText: z7.string().max(1200).optional().default(""),
+        palette: z7.object({
+          primary: z7.string().max(32),
+          accent: z7.string().max(32),
+          bg: z7.string().max(32),
+          text: z7.string().max(32)
         })
       })
     });
@@ -11776,13 +12964,802 @@ RULES:
   }
 });
 
+// server/routes/campaignStudioRoutes.ts
+import { Router as Router8 } from "express";
+import { z as z8 } from "zod";
+function sanitizeStringsArray(arr, maxItems = 12, maxLen = 220) {
+  if (!Array.isArray(arr)) return [];
+  return arr.map((x) => String(x || "").trim().slice(0, maxLen)).filter(Boolean).slice(0, maxItems);
+}
+function createCampaignStudioRouter(deps) {
+  const router = Router8();
+  router.post("/strategy", requireAuth, async (req, res) => {
+    const parsed = StudioStrategySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: parsed.error.errors[0]?.message || "Invalid studio strategy request."
+      });
+    }
+    const uid = req.auth.uid;
+    const cost = 4;
+    try {
+      const available = await deps.getUserAvailableCredits(uid);
+      if (available < cost) {
+        return res.status(402).json({
+          success: false,
+          error: "INSUFFICIENT_CREDITS",
+          required: cost,
+          available,
+          message: `Generating Campaign Strategy requires ${cost} credits (${available} remaining).`
+        });
+      }
+      const { platforms, objective, businessInfo, focusSection } = parsed.data;
+      const prompt = [
+        `SELECTED PLATFORMS: ${platforms.join(", ").toUpperCase()}`,
+        `CAMPAIGN OBJECTIVE: ${objective}`,
+        focusSection ? `REGENERATE FOCUS NOTE: Emphasize and refresh section "${focusSection}".` : "",
+        "",
+        "BUSINESS & CAMPAIGN CONTEXT:",
+        `- Business Name: ${businessInfo.businessName}`,
+        `- Industry: ${businessInfo.industry}`,
+        `- Product / Service: ${businessInfo.productService || "Core offering"}`,
+        `- Offer / Value Prop: ${businessInfo.offerValueProp}`,
+        `- Campaign Angle: ${businessInfo.campaignAngle}`,
+        `- Target Audience: ${businessInfo.targetAudienceSummary}`,
+        `- Geography: ${businessInfo.targetGeography}`,
+        `- Website / Landing Page: ${businessInfo.websiteUrl || "Not specified yet"}`,
+        `- Primary CTA: ${businessInfo.primaryCta}`,
+        businessInfo.promoCodeOrOffer ? `- Promo / Bonus: ${businessInfo.promoCodeOrOffer}` : "",
+        `- Brand Tone: ${businessInfo.brandTone}`,
+        businessInfo.additionalNotes ? `- Additional Notes: ${businessInfo.additionalNotes}` : "",
+        "",
+        "TASK:",
+        "Produce a clear, actionable 10-part Campaign Strategy tailored strictly to the selected platforms above.",
+        "Do NOT guarantee ROAS or results. Keep guidance honest and practical for manual setup in Meta Ads Manager and/or X Ads Manager.",
+        "Return ONLY valid JSON matching:",
+        JSON.stringify(
+          {
+            recommendedApproach: "string (3-4 sentences explaining the strategic campaign structure)",
+            objectiveExplanation: "string (how the selected objective optimizes ad delivery across the chosen platforms)",
+            recommendedPlatformsAndPlacements: "string (specific placements across selected platforms: e.g., FB Feed, IG Stories/Reels, X Timeline)",
+            funnelAndMessagingDirection: "string (cold -> warm messaging progression and landing page alignment)",
+            targetAudienceStrategy: "string (interest, demographic, and warm retargeting audience structure)",
+            creativeStrategy: "string (visual formats, aspect ratios, thumb-stop hooks, and video script cues)",
+            adCopyStrategy: "string (messaging angles to test and platform copy length nuances)",
+            budgetAndTestingStrategy: "string (how to split testing vs winning ads over the campaign window without fake promises)",
+            optimizationAndLaunchTips: "string (what to review in first 72 hours, frequency checks, and manual checklist tips)",
+            recommendedKeyMetrics: ["string (4-6 concise metrics to watch inside Ads Manager)"],
+            beginnerNotes: "string (1-2 friendly sentences explaining what to expect as you configure Ads Manager manually)"
+          },
+          null,
+          2
+        )
+      ].filter(Boolean).join("\n");
+      const aiData = await generateOpenAIJson({
+        systemInstruction: STUDIO_SYSTEM_INSTRUCTION,
+        prompt,
+        model: STUDIO_MODEL,
+        temperature: 0.6,
+        maxTokens: 3200
+      });
+      const strategy = {
+        recommendedApproach: String(aiData.recommendedApproach || "").slice(0, 1500),
+        objectiveExplanation: String(aiData.objectiveExplanation || "").slice(0, 1200),
+        recommendedPlatformsAndPlacements: String(aiData.recommendedPlatformsAndPlacements || "").slice(0, 1200),
+        funnelAndMessagingDirection: String(aiData.funnelAndMessagingDirection || "").slice(0, 1200),
+        targetAudienceStrategy: String(aiData.targetAudienceStrategy || "").slice(0, 1200),
+        creativeStrategy: String(aiData.creativeStrategy || "").slice(0, 1200),
+        adCopyStrategy: String(aiData.adCopyStrategy || "").slice(0, 1200),
+        budgetAndTestingStrategy: String(aiData.budgetAndTestingStrategy || "").slice(0, 1200),
+        optimizationAndLaunchTips: String(aiData.optimizationAndLaunchTips || "").slice(0, 1200),
+        recommendedKeyMetrics: sanitizeStringsArray(aiData.recommendedKeyMetrics, 8, 120),
+        beginnerNotes: String(aiData.beginnerNotes || "").slice(0, 800),
+        generatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      const deduction = await deps.performCreditDeduction(uid, cost, {
+        endpoint: "/api/campaigns/studio/strategy",
+        action: "campaign_studio_strategy"
+      });
+      return res.json({
+        success: true,
+        strategy,
+        remainingCredits: deduction.remaining
+      });
+    } catch (err) {
+      const mapped = mapOpenAIErrorStatus(err, "CAMPAIGN STUDIO STRATEGY AI");
+      return res.status(mapped.status).json({
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      });
+    }
+  });
+  router.post("/targeting", requireAuth, async (req, res) => {
+    const parsed = StudioTargetingSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: parsed.error.errors[0]?.message || "Invalid audience targeting request."
+      });
+    }
+    const uid = req.auth.uid;
+    const cost = 3;
+    try {
+      const available = await deps.getUserAvailableCredits(uid);
+      if (available < cost) {
+        return res.status(402).json({
+          success: false,
+          error: "INSUFFICIENT_CREDITS",
+          required: cost,
+          available,
+          message: `Generating AI Audience Targeting requires ${cost} credits (${available} remaining).`
+        });
+      }
+      const { platforms, objective, businessInfo, geographyHint } = parsed.data;
+      const prompt = [
+        `PLATFORMS: ${platforms.join(", ").toUpperCase()}`,
+        `OBJECTIVE: ${objective}`,
+        `BUSINESS: ${businessInfo.businessName} (${businessInfo.industry})`,
+        `OFFER: ${businessInfo.productService} \u2014 ${businessInfo.offerValueProp}`,
+        `TARGET AUDIENCE HINT: ${businessInfo.targetAudienceSummary}`,
+        `GEOGRAPHY: ${geographyHint || businessInfo.targetGeography}`,
+        "",
+        "TASK:",
+        "Recommend structured paid advertising audience targeting settings plus explicit platform policy compliance notes.",
+        "Determine if this offer might trigger Meta Special Ad Categories ('housing' | 'employment' | 'credit' | 'social_political' | 'none').",
+        "Return ONLY valid JSON matching:",
+        JSON.stringify(
+          {
+            countries: ["string"],
+            statesOrRegions: ["string"],
+            citiesOrLocalAreas: ["string"],
+            ageMin: 22,
+            ageMax: 55,
+            gender: "all | female | male | not_restricted",
+            languages: ["English"],
+            interests: ["string (6-10 realistic Meta/X interest tags)"],
+            behaviors: ["string (3-5 buyer behaviors or conversation signals)"],
+            retargetingSuggestions: ["string (3 practical custom audience ideas: website visitors, video/post engagers, past leads)"],
+            platformAudienceTips: {
+              meta: "string (how to layer or keep broad Advantage+ audience in Meta Ads Manager)",
+              x: "string (keyword, follower-lookalike, and conversation targeting tips for X Ads Manager)"
+            },
+            specialAdCategory: "none | housing | employment | credit | social_political",
+            policyComplianceNotes: ["string (explicit age/gender/interest restriction reminders for compliance)"]
+          },
+          null,
+          2
+        )
+      ].join("\n");
+      const aiData = await generateOpenAIJson({
+        systemInstruction: STUDIO_SYSTEM_INSTRUCTION,
+        prompt,
+        model: STUDIO_MODEL,
+        temperature: 0.5,
+        maxTokens: 2200
+      });
+      const ageMin = Math.min(64, Math.max(18, Number(aiData.ageMin) || 21));
+      const ageMax = Math.min(65, Math.max(ageMin, Number(aiData.ageMax) || 55));
+      const gender = ["all", "female", "male", "not_restricted"].includes(aiData.gender) ? aiData.gender : "all";
+      const specialAdCategory = ["none", "housing", "employment", "credit", "social_political"].includes(
+        aiData.specialAdCategory
+      ) ? aiData.specialAdCategory : "none";
+      const targeting = {
+        mode: "ai",
+        countries: sanitizeStringsArray(aiData.countries, 8, 80),
+        statesOrRegions: sanitizeStringsArray(aiData.statesOrRegions, 8, 80),
+        citiesOrLocalAreas: sanitizeStringsArray(aiData.citiesOrLocalAreas, 8, 80),
+        ageMin,
+        ageMax,
+        gender,
+        languages: sanitizeStringsArray(aiData.languages, 5, 40),
+        interests: sanitizeStringsArray(aiData.interests, 14, 80),
+        behaviors: sanitizeStringsArray(aiData.behaviors, 8, 80),
+        retargetingSuggestions: sanitizeStringsArray(aiData.retargetingSuggestions, 6, 180),
+        platformAudienceTips: {
+          meta: String(aiData.platformAudienceTips?.meta || "").slice(0, 600),
+          x: String(aiData.platformAudienceTips?.x || "").slice(0, 600)
+        },
+        specialAdCategory,
+        policyComplianceNotes: sanitizeStringsArray(aiData.policyComplianceNotes, 6, 260)
+      };
+      const deduction = await deps.performCreditDeduction(uid, cost, {
+        endpoint: "/api/campaigns/studio/targeting",
+        action: "campaign_studio_targeting"
+      });
+      return res.json({
+        success: true,
+        targeting,
+        remainingCredits: deduction.remaining
+      });
+    } catch (err) {
+      const mapped = mapOpenAIErrorStatus(err, "CAMPAIGN STUDIO TARGETING AI");
+      return res.status(mapped.status).json({
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      });
+    }
+  });
+  router.post("/ad-copy", requireAuth, async (req, res) => {
+    const parsed = StudioAdCopySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: parsed.error.errors[0]?.message || "Invalid ad copy request."
+      });
+    }
+    const uid = req.auth.uid;
+    const cost = 4;
+    try {
+      const available = await deps.getUserAvailableCredits(uid);
+      if (available < cost) {
+        return res.status(402).json({
+          success: false,
+          error: "INSUFFICIENT_CREDITS",
+          required: cost,
+          available,
+          message: `Generating Platform Ad Copy requires ${cost} credits (${available} remaining).`
+        });
+      }
+      const {
+        platforms,
+        objective,
+        businessInfo,
+        strategySummary,
+        targetingSummary,
+        angles,
+        includeVideoScripts
+      } = parsed.data;
+      const requestedAngles = angles && angles.length > 0 ? angles : [
+        "problem_solution",
+        "benefit_driven",
+        "emotional_appeal",
+        "social_proof",
+        "promotional_offer",
+        "product_focused",
+        "storytelling"
+      ];
+      const prompt = [
+        `SELECTED PLATFORMS: ${platforms.join(", ").toUpperCase()}`,
+        `OBJECTIVE: ${objective}`,
+        `BUSINESS: ${businessInfo.businessName} (${businessInfo.industry})`,
+        `OFFER: ${businessInfo.productService} \u2014 ${businessInfo.offerValueProp}`,
+        `CAMPAIGN ANGLE: ${businessInfo.campaignAngle}`,
+        `PRIMARY CTA: ${businessInfo.primaryCta}`,
+        `BRAND TONE: ${businessInfo.brandTone}`,
+        businessInfo.promoCodeOrOffer ? `PROMO / OFFER: ${businessInfo.promoCodeOrOffer}` : "",
+        strategySummary ? `STRATEGY CONTEXT: ${strategySummary}` : "",
+        targetingSummary ? `TARGETING CONTEXT: ${targetingSummary}` : "",
+        `ANGLES TO COVER: ${requestedAngles.join(", ")}`,
+        "",
+        "PLATFORM COPY RULES:",
+        "- If 'facebook' is selected: generate punchy Feed variations with clear primaryText (2-4 sentences), tight headline (<=40-60 chars), and concise linkDescription.",
+        "- If 'instagram' is selected: generate mobile-first captions with thumb-stop opening line, 3-5 focused hashtags, and clear headline.",
+        "- If 'x' is selected: keep primaryText STRICTLY <= 250 characters (leaving room for a URL in X's 280-char limit), tight card headline, and 1-2 relevant hashtags max.",
+        "- Every variation MUST avoid personal-attribute accusations ('Are you struggling/overweight/broke?') and avoid unverified income/medical guarantees.",
+        includeVideoScripts ? "- Also produce 1 crisp 20-30s Video Ad Script & Storyboard per selected platform (explicitly script/production guidance, no rendered video claim)." : "",
+        "",
+        "Return ONLY valid JSON matching:",
+        JSON.stringify(
+          {
+            adCopies: [
+              {
+                platform: "facebook | instagram | x",
+                angle: "problem_solution | benefit_driven | emotional_appeal | social_proof | promotional_offer | product_focused | storytelling",
+                angleLabel: "string",
+                headline: "string",
+                primaryText: "string",
+                linkDescription: "string",
+                cta: "string",
+                hashtags: ["#tag"],
+                policyCheckNote: "string (short compliance note verifying clean claims)"
+              }
+            ],
+            videoScripts: [
+              {
+                platform: "facebook | instagram | x",
+                title: "string",
+                durationSeconds: 30,
+                hook0to3s: "string",
+                body3to15s: "string",
+                offerCta15to30s: "string",
+                visualShots: ["string"],
+                onScreenText: ["string"],
+                productionGuidance: "string"
+              }
+            ]
+          },
+          null,
+          2
+        )
+      ].filter(Boolean).join("\n");
+      const aiData = await generateOpenAIJson({
+        systemInstruction: STUDIO_SYSTEM_INSTRUCTION,
+        prompt,
+        model: STUDIO_MODEL,
+        temperature: 0.7,
+        maxTokens: 5200
+      });
+      const angleLabels = {
+        problem_solution: "Problem-Solution",
+        benefit_driven: "Benefit-Driven",
+        emotional_appeal: "Emotional Appeal",
+        social_proof: "Social Proof",
+        promotional_offer: "Promotional Offer",
+        product_focused: "Product-Focused",
+        storytelling: "Storytelling"
+      };
+      const adCopies = (Array.isArray(aiData.adCopies) ? aiData.adCopies : []).filter((item) => platforms.includes(item.platform)).slice(0, 21).map((item, idx) => {
+        const angle = angleLabels[item.angle] ? item.angle : requestedAngles[idx % requestedAngles.length];
+        let primaryText = String(item.primaryText || "").trim().slice(0, 2400);
+        if (item.platform === "x" && primaryText.length > 265) {
+          primaryText = `${primaryText.slice(0, 260).trim()}\u2026`;
+        }
+        return {
+          id: `copy_${Date.now()}_${idx + 1}`,
+          platform: item.platform,
+          angle,
+          angleLabel: String(item.angleLabel || angleLabels[angle] || "Direct Response").slice(0, 60),
+          headline: String(item.headline || businessInfo.productService).slice(0, 200),
+          primaryText,
+          linkDescription: String(item.linkDescription || "").slice(0, 160),
+          cta: String(item.cta || businessInfo.primaryCta || "Learn More").slice(0, 60),
+          hashtags: sanitizeStringsArray(item.hashtags, 5, 40),
+          policyCheckNote: String(item.policyCheckNote || "Reviewed for clean platform policy framing.").slice(0, 220),
+          isFavorite: false,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+      });
+      const videoScripts = includeVideoScripts ? (Array.isArray(aiData.videoScripts) ? aiData.videoScripts : []).filter((v) => platforms.includes(v.platform)).slice(0, 6).map((v, idx) => ({
+        id: `vid_${Date.now()}_${idx + 1}`,
+        platform: v.platform,
+        title: String(v.title || `${v.platform.toUpperCase()} Video Ad Concept ${idx + 1}`).slice(0, 140),
+        durationSeconds: Math.min(60, Math.max(10, Number(v.durationSeconds) || 30)),
+        hook0to3s: String(v.hook0to3s || "").slice(0, 400),
+        body3to15s: String(v.body3to15s || "").slice(0, 600),
+        offerCta15to30s: String(v.offerCta15to30s || "").slice(0, 400),
+        visualShots: sanitizeStringsArray(v.visualShots, 6, 180),
+        onScreenText: sanitizeStringsArray(v.onScreenText, 6, 100),
+        productionGuidance: String(
+          v.productionGuidance || "Script & storyboard guide only \u2014 film natively or record voiceover matching your brand colors."
+        ).slice(0, 400)
+      })) : [];
+      const deduction = await deps.performCreditDeduction(uid, cost, {
+        endpoint: "/api/campaigns/studio/ad-copy",
+        action: "campaign_studio_ad_copy"
+      });
+      return res.json({
+        success: true,
+        adCopies,
+        videoScripts,
+        remainingCredits: deduction.remaining
+      });
+    } catch (err) {
+      const mapped = mapOpenAIErrorStatus(err, "CAMPAIGN STUDIO AD COPY AI");
+      return res.status(mapped.status).json({
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      });
+    }
+  });
+  router.post("/audit", requireAuth, async (req, res) => {
+    const parsed = StudioAuditSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: parsed.error.errors[0]?.message || "Invalid campaign audit request."
+      });
+    }
+    const uid = req.auth.uid;
+    const cost = 2;
+    try {
+      const available = await deps.getUserAvailableCredits(uid);
+      if (available < cost) {
+        return res.status(402).json({
+          success: false,
+          error: "INSUFFICIENT_CREDITS",
+          required: cost,
+          available,
+          message: `Running Campaign Readiness Audit requires ${cost} credits (${available} remaining).`
+        });
+      }
+      const payload = parsed.data;
+      const prompt = [
+        `CAMPAIGN: ${payload.campaignName}`,
+        `PLATFORMS: ${payload.platforms.join(", ").toUpperCase()}`,
+        `OBJECTIVE: ${payload.objective}`,
+        `BUSINESS INFO: ${JSON.stringify(payload.businessInfo)}`,
+        `STRATEGY GENERATED: ${payload.hasStrategy ? "Yes" : "No"}`,
+        `TARGETING: ${payload.targetingSummary || "Not specified"}`,
+        `BUDGET & DATES: ${payload.budgetSummary || "Not specified"}`,
+        `CREATIVES COUNT: ${payload.creativesCount}`,
+        `AD COPIES SAMPLE: ${JSON.stringify(payload.adCopies.slice(0, 12))}`,
+        "",
+        "TASK:",
+        "Perform an honest, thorough pre-launch QA and Meta/X Advertising Policy compliance audit.",
+        "Check: message match with objective & destination URL, X 280-char post limit compliance, personal attribute risks, missing fields, Special Ad Category triggers, and creative coverage.",
+        "Return ONLY valid JSON matching:",
+        JSON.stringify(
+          {
+            readinessScore: 82,
+            readinessLabel: "Strong \u2014 Ready With Minor Tweaks | Needs Attention | Launch Ready",
+            strengths: ["string (3-5 concrete strengths)"],
+            warnings: ["string (gaps, missing URLs, weak alignment, budget cautions)"],
+            policyComplianceFlags: ["string (Meta/X policy items to double-check before submission)"],
+            improvementActions: [
+              { section: "Targeting | Budget | Ad Copy | Creatives | Destination", recommendation: "string" }
+            ]
+          },
+          null,
+          2
+        )
+      ].join("\n");
+      const aiData = await generateOpenAIJson({
+        systemInstruction: STUDIO_SYSTEM_INSTRUCTION,
+        prompt,
+        model: STUDIO_MODEL,
+        temperature: 0.4,
+        maxTokens: 2e3
+      });
+      const audit = {
+        readinessScore: Math.min(100, Math.max(0, Number(aiData.readinessScore) || 70)),
+        readinessLabel: String(aiData.readinessLabel || "Ready for Review").slice(0, 80),
+        strengths: sanitizeStringsArray(aiData.strengths, 8, 240),
+        warnings: sanitizeStringsArray(aiData.warnings, 8, 240),
+        policyComplianceFlags: sanitizeStringsArray(aiData.policyComplianceFlags, 8, 260),
+        improvementActions: (Array.isArray(aiData.improvementActions) ? aiData.improvementActions : []).slice(0, 8).map((item) => ({
+          section: String(item.section || "General").slice(0, 60),
+          recommendation: String(item.recommendation || "").slice(0, 280)
+        })),
+        auditedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      const deduction = await deps.performCreditDeduction(uid, cost, {
+        endpoint: "/api/campaigns/studio/audit",
+        action: "campaign_studio_audit"
+      });
+      return res.json({
+        success: true,
+        audit,
+        remainingCredits: deduction.remaining
+      });
+    } catch (err) {
+      const mapped = mapOpenAIErrorStatus(err, "CAMPAIGN STUDIO AUDIT AI");
+      return res.status(mapped.status).json({
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      });
+    }
+  });
+  router.post("/launch-guide", requireAuth, async (req, res) => {
+    const parsed = StudioLaunchGuideSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: parsed.error.errors[0]?.message || "Invalid launch guide request."
+      });
+    }
+    const uid = req.auth.uid;
+    const cost = 2;
+    try {
+      const available = await deps.getUserAvailableCredits(uid);
+      if (available < cost) {
+        return res.status(402).json({
+          success: false,
+          error: "INSUFFICIENT_CREDITS",
+          required: cost,
+          available,
+          message: `Generating Campaign Launch Guide requires ${cost} credits (${available} remaining).`
+        });
+      }
+      const payload = parsed.data;
+      const usesMeta = payload.platforms.includes("facebook") || payload.platforms.includes("instagram");
+      const usesX = payload.platforms.includes("x");
+      const prompt = [
+        `CAMPAIGN NAME: ${payload.campaignName}`,
+        `PLATFORMS: ${payload.platforms.join(", ").toUpperCase()}`,
+        `OBJECTIVE: ${payload.objective}`,
+        `BUSINESS: ${JSON.stringify(payload.businessInfo)}`,
+        `TARGETING: ${JSON.stringify(payload.targeting)}`,
+        `BUDGET: ${JSON.stringify(payload.budget)}`,
+        `SAMPLE COPY: ${JSON.stringify(payload.sampleCopy)}`,
+        `CREATIVES READY: ${payload.creativesSummary.join(" | ") || "Static visuals prepared"}`,
+        "",
+        "TASK:",
+        "Build a clear, beginner-friendly MANUAL Launch Guide showing the exact clicks, levels, and field values the user should enter inside:",
+        usesMeta ? "- Meta Ads Manager (covering Facebook and/or Instagram)" : "- Meta Ads Manager (omit steps if not selected)",
+        usesX ? "- X Ads Manager (omit steps if not selected)" : "- X Ads Manager (omit steps if not selected)",
+        "Explicitly emphasize that NovaContentAI prepares these assets and instructions; the user creates & publishes manually in their own ad account.",
+        "Return ONLY valid JSON matching:",
+        JSON.stringify(
+          {
+            overviewNote: "string",
+            metaAdsManagerSteps: usesMeta ? [
+              {
+                stepNumber: 1,
+                title: "string",
+                level: "Campaign | Ad Set / Ad Group | Ad / Creative | Pre-Launch",
+                instructions: ["string"],
+                fieldValues: [{ label: "string", value: "string" }]
+              }
+            ] : [],
+            xAdsManagerSteps: usesX ? [
+              {
+                stepNumber: 1,
+                title: "string",
+                level: "Campaign | Ad Set / Ad Group | Ad / Creative | Pre-Launch",
+                instructions: ["string"],
+                fieldValues: [{ label: "string", value: "string" }]
+              }
+            ] : [],
+            preLaunchChecklist: ["string (5-7 manual verification checks before hitting Publish)"]
+          },
+          null,
+          2
+        )
+      ].join("\n");
+      const aiData = await generateOpenAIJson({
+        systemInstruction: STUDIO_SYSTEM_INSTRUCTION,
+        prompt,
+        model: STUDIO_MODEL,
+        temperature: 0.4,
+        maxTokens: 3600
+      });
+      const normalizeSteps = (arr) => (Array.isArray(arr) ? arr : []).slice(0, 10).map((s, idx) => ({
+        stepNumber: Number(s.stepNumber) || idx + 1,
+        title: String(s.title || `Step ${idx + 1}`).slice(0, 120),
+        level: ["Campaign", "Ad Set / Ad Group", "Ad / Creative", "Pre-Launch"].includes(s.level) ? s.level : "Campaign",
+        instructions: sanitizeStringsArray(s.instructions, 8, 280),
+        fieldValues: Array.isArray(s.fieldValues) ? s.fieldValues.slice(0, 8).map((fv) => ({
+          label: String(fv.label || "").slice(0, 80),
+          value: String(fv.value || "").slice(0, 320)
+        })) : []
+      }));
+      const launchGuide = {
+        generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        overviewNote: String(
+          aiData.overviewNote || "Follow these exact manual steps inside your advertising account. Direct auto-publishing is intentionally disabled in this version."
+        ).slice(0, 500),
+        metaAdsManagerSteps: usesMeta ? normalizeSteps(aiData.metaAdsManagerSteps) : [],
+        xAdsManagerSteps: usesX ? normalizeSteps(aiData.xAdsManagerSteps) : [],
+        preLaunchChecklist: sanitizeStringsArray(aiData.preLaunchChecklist, 10, 220)
+      };
+      const deduction = await deps.performCreditDeduction(uid, cost, {
+        endpoint: "/api/campaigns/studio/launch-guide",
+        action: "campaign_studio_launch_guide"
+      });
+      return res.json({
+        success: true,
+        launchGuide,
+        remainingCredits: deduction.remaining
+      });
+    } catch (err) {
+      const mapped = mapOpenAIErrorStatus(err, "CAMPAIGN STUDIO LAUNCH GUIDE AI");
+      return res.status(mapped.status).json({
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      });
+    }
+  });
+  router.post("/assistant", requireAuth, async (req, res) => {
+    const parsed = StudioAssistantSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: parsed.error.errors[0]?.message || "Invalid assistant message."
+      });
+    }
+    const uid = req.auth.uid;
+    const cost = 1;
+    try {
+      const available = await deps.getUserAvailableCredits(uid);
+      if (available < cost) {
+        return res.status(402).json({
+          success: false,
+          error: "INSUFFICIENT_CREDITS",
+          required: cost,
+          available,
+          message: `Using the AI Campaign Assistant requires ${cost} credit (${available} remaining).`
+        });
+      }
+      const { message, history, campaignContext, brandContext } = parsed.data;
+      const historyBlock = history.slice(-8).map((m) => `${m.role === "user" ? "USER" : "ASSISTANT"}: ${m.content}`).join("\n");
+      const prompt = [
+        "ACTIVE BRAND BLUEPRINT & DNA:",
+        JSON.stringify(brandContext).slice(0, 1800),
+        "",
+        "ACTIVE CAMPAIGN STATE:",
+        JSON.stringify(campaignContext).slice(0, 3200),
+        "",
+        historyBlock ? `RECENT CONVERSATION:
+${historyBlock}
+` : "",
+        `USER QUESTION / REQUEST: "${message}"`,
+        "",
+        "TASK:",
+        "Provide clear, direct advertising advice grounded strictly in this user's campaign, platforms (Meta Facebook/Instagram and/or X), and brand.",
+        "If the user asked to refine/update a specific part of their campaign (businessInfo, aiStrategy, targeting, budget, or add a fresh adCopy), optionally include `suggestedPatch` with clean JSON updates that the app can apply with 1 click. Otherwise set `suggestedPatch` to null.",
+        "Return ONLY valid JSON matching:",
+        JSON.stringify(
+          {
+            reply: "string (clear, helpful response with bullet takeaways if helpful)",
+            suggestedPatch: null
+          },
+          null,
+          2
+        )
+      ].filter(Boolean).join("\n");
+      const aiData = await generateOpenAIJson({
+        systemInstruction: STUDIO_SYSTEM_INSTRUCTION,
+        prompt,
+        model: STUDIO_MODEL,
+        temperature: 0.6,
+        maxTokens: 1800
+      });
+      let suggestedPatch = void 0;
+      if (aiData.suggestedPatch && typeof aiData.suggestedPatch === "object" && ["businessInfo", "aiStrategy", "targeting", "budget", "adCopy"].includes(aiData.suggestedPatch.section) && aiData.suggestedPatch.updates && typeof aiData.suggestedPatch.updates === "object") {
+        suggestedPatch = {
+          section: aiData.suggestedPatch.section,
+          summary: String(aiData.suggestedPatch.summary || "Apply recommended campaign update").slice(0, 160),
+          updates: aiData.suggestedPatch.updates
+        };
+      }
+      const deduction = await deps.performCreditDeduction(uid, cost, {
+        endpoint: "/api/campaigns/studio/assistant",
+        action: "campaign_studio_assistant"
+      });
+      return res.json({
+        success: true,
+        reply: String(aiData.reply || "Here is my recommendation based on your campaign setup.").slice(0, 3e3),
+        suggestedPatch,
+        remainingCredits: deduction.remaining
+      });
+    } catch (err) {
+      const mapped = mapOpenAIErrorStatus(err, "CAMPAIGN ASSISTANT AI");
+      return res.status(mapped.status).json({
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      });
+    }
+  });
+  return router;
+}
+var STUDIO_MODEL, PlatformEnum, ObjectiveEnum, AngleEnum, BusinessInfoSchema, StudioStrategySchema, StudioTargetingSchema, StudioAdCopySchema, StudioAuditSchema, StudioLaunchGuideSchema, StudioAssistantSchema, STUDIO_SYSTEM_INSTRUCTION;
+var init_campaignStudioRoutes = __esm({
+  "server/routes/campaignStudioRoutes.ts"() {
+    init_authMiddleware();
+    init_openaiClient();
+    STUDIO_MODEL = "gpt-4o-mini";
+    PlatformEnum = z8.enum(["facebook", "instagram", "x"]);
+    ObjectiveEnum = z8.enum([
+      "brand_awareness",
+      "reach",
+      "website_traffic",
+      "engagement",
+      "lead_generation",
+      "sales_conversions",
+      "app_promotion",
+      "product_service_launch"
+    ]);
+    AngleEnum = z8.enum([
+      "problem_solution",
+      "benefit_driven",
+      "emotional_appeal",
+      "social_proof",
+      "promotional_offer",
+      "product_focused",
+      "storytelling"
+    ]);
+    BusinessInfoSchema = z8.object({
+      businessName: z8.string().min(1).max(180),
+      industry: z8.string().max(180).optional().default("General Business"),
+      productService: z8.string().max(400).optional().default(""),
+      offerValueProp: z8.string().max(600).optional().default(""),
+      campaignAngle: z8.string().max(500).optional().default(""),
+      targetAudienceSummary: z8.string().max(500).optional().default(""),
+      targetGeography: z8.string().max(240).optional().default("United States"),
+      websiteUrl: z8.string().max(400).optional().default(""),
+      primaryCta: z8.string().max(100).optional().default("Learn More"),
+      promoCodeOrOffer: z8.string().max(240).optional().default(""),
+      brandTone: z8.string().max(240).optional().default("Clear, trustworthy, and direct"),
+      additionalNotes: z8.string().max(1e3).optional().default("")
+    });
+    StudioStrategySchema = z8.object({
+      platforms: z8.array(PlatformEnum).min(1).max(3),
+      objective: ObjectiveEnum,
+      businessInfo: BusinessInfoSchema,
+      focusSection: z8.string().max(80).optional()
+    });
+    StudioTargetingSchema = z8.object({
+      platforms: z8.array(PlatformEnum).min(1).max(3),
+      objective: ObjectiveEnum,
+      businessInfo: BusinessInfoSchema,
+      geographyHint: z8.string().max(240).optional().default("")
+    });
+    StudioAdCopySchema = z8.object({
+      platforms: z8.array(PlatformEnum).min(1).max(3),
+      objective: ObjectiveEnum,
+      businessInfo: BusinessInfoSchema,
+      strategySummary: z8.string().max(1200).optional().default(""),
+      targetingSummary: z8.string().max(800).optional().default(""),
+      angles: z8.array(AngleEnum).min(1).max(7).optional(),
+      includeVideoScripts: z8.boolean().optional().default(true)
+    });
+    StudioAuditSchema = z8.object({
+      campaignName: z8.string().min(1).max(180),
+      platforms: z8.array(PlatformEnum).min(1).max(3),
+      objective: ObjectiveEnum,
+      businessInfo: BusinessInfoSchema,
+      hasStrategy: z8.boolean().optional().default(false),
+      targetingSummary: z8.string().max(1200).optional().default(""),
+      budgetSummary: z8.string().max(600).optional().default(""),
+      adCopies: z8.array(
+        z8.object({
+          platform: PlatformEnum,
+          angle: z8.string().max(80),
+          headline: z8.string().max(300),
+          primaryText: z8.string().max(1500),
+          cta: z8.string().max(80).optional().default("")
+        })
+      ).max(25).optional().default([]),
+      creativesCount: z8.number().min(0).max(50).optional().default(0)
+    });
+    StudioLaunchGuideSchema = z8.object({
+      campaignName: z8.string().min(1).max(180),
+      platforms: z8.array(PlatformEnum).min(1).max(3),
+      objective: ObjectiveEnum,
+      businessInfo: BusinessInfoSchema,
+      targeting: z8.record(z8.string(), z8.any()).optional().default({}),
+      budget: z8.record(z8.string(), z8.any()).optional().default({}),
+      sampleCopy: z8.array(
+        z8.object({
+          platform: PlatformEnum,
+          headline: z8.string().max(300),
+          primaryText: z8.string().max(1e3),
+          cta: z8.string().max(80).optional().default("")
+        })
+      ).max(10).optional().default([]),
+      creativesSummary: z8.array(z8.string().max(200)).max(12).optional().default([])
+    });
+    StudioAssistantSchema = z8.object({
+      message: z8.string().trim().min(1).max(1200),
+      history: z8.array(
+        z8.object({
+          role: z8.enum(["user", "assistant"]),
+          content: z8.string().max(1200)
+        })
+      ).max(12).optional().default([]),
+      campaignContext: z8.record(z8.string(), z8.any()),
+      brandContext: z8.record(z8.string(), z8.any()).optional().default({})
+    });
+    STUDIO_SYSTEM_INSTRUCTION = `You are a Senior Paid Social Media Strategist & Ads Operations Advisor for Meta Ads Manager (Facebook & Instagram) and X (Twitter) Ads Manager.
+STRICT GUIDELINES:
+1. Write practical, transparent, non-hyped recommendations specifically grounded in the user's business, platforms, and objective.
+2. NEVER promise or fabricate guaranteed ROI, ROAS, click volume, or revenue outcomes. Phrase benchmarks strictly as test hypotheses or monitoring ranges.
+3. Explicitly respect platform advertising policies: Meta Special Ad Categories (housing, employment, credit, social issues), prohibited personal attributes ("Are you overweight/broke?"), unrealistic claims, and X Ads 280-character post constraints.
+4. Keep explanations beginner-friendly without dumbing down operational accuracy.
+5. Return ONLY valid JSON matching the exact schema requested.`;
+  }
+});
+
 // server/routes/campaignRoutes.ts
 var campaignRoutes_exports = {};
 __export(campaignRoutes_exports, {
   createCampaignRouter: () => createCampaignRouter
 });
-import { Router as Router7 } from "express";
-import { z as z7 } from "zod";
+import { Router as Router9 } from "express";
+import { z as z9 } from "zod";
 function isValidHex2(color) {
   return typeof color === "string" && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(color.trim());
 }
@@ -11791,7 +13768,8 @@ function sanitizeSlug(raw, fallback = "angle") {
   return cleaned || fallback;
 }
 function createCampaignRouter(deps) {
-  const router = Router7();
+  const router = Router9();
+  router.use("/studio", createCampaignStudioRouter(deps));
   router.post("/generate-strategy", requireAuth, async (req, res) => {
     const parsed = GenerateStrategySchema.safeParse(req.body);
     if (!parsed.success) {
@@ -12331,77 +14309,78 @@ var init_campaignRoutes = __esm({
   "server/routes/campaignRoutes.ts"() {
     init_authMiddleware();
     init_openaiClient();
+    init_campaignStudioRoutes();
     CAMPAIGN_TEXT_MODEL = "gpt-4o-mini";
-    BrandContextSchema = z7.object({
-      businessName: z7.string().min(1).max(160),
-      industry: z7.string().max(180).optional().default("B2B SaaS & Services"),
-      targetAudience: z7.string().max(320).optional().default("Founders and Marketing Leaders"),
-      coreValueProp: z7.string().max(500).optional().default(""),
-      brandVoice: z7.string().max(240).optional().default("Direct, editorial, conversion-focused"),
-      brandColors: z7.object({
-        primary: z7.string().max(32).optional(),
-        secondary: z7.string().max(32).optional()
+    BrandContextSchema = z9.object({
+      businessName: z9.string().min(1).max(160),
+      industry: z9.string().max(180).optional().default("B2B SaaS & Services"),
+      targetAudience: z9.string().max(320).optional().default("Founders and Marketing Leaders"),
+      coreValueProp: z9.string().max(500).optional().default(""),
+      brandVoice: z9.string().max(240).optional().default("Direct, editorial, conversion-focused"),
+      brandColors: z9.object({
+        primary: z9.string().max(32).optional(),
+        secondary: z9.string().max(32).optional()
       }).optional()
     });
-    BriefInputSchema = z7.object({
-      campaignName: z7.string().min(1).max(180),
-      funnelFramework: z7.string().max(80).optional().default("lead_generation"),
-      productService: z7.string().min(1).max(400),
-      coreOffer: z7.string().min(1).max(500),
-      desiredCta: z7.string().min(1).max(100),
-      mainProblem: z7.string().max(400).optional().default(""),
-      webinarTitle: z7.string().max(200).optional(),
-      outcomes: z7.array(z7.string().max(240)).max(6).optional()
+    BriefInputSchema = z9.object({
+      campaignName: z9.string().min(1).max(180),
+      funnelFramework: z9.string().max(80).optional().default("lead_generation"),
+      productService: z9.string().min(1).max(400),
+      coreOffer: z9.string().min(1).max(500),
+      desiredCta: z9.string().min(1).max(100),
+      mainProblem: z9.string().max(400).optional().default(""),
+      webinarTitle: z9.string().max(200).optional(),
+      outcomes: z9.array(z9.string().max(240)).max(6).optional()
     });
-    GenerateStrategySchema = z7.object({
+    GenerateStrategySchema = z9.object({
       brand: BrandContextSchema,
       brief: BriefInputSchema
     });
-    GenerateCopySchema = z7.object({
+    GenerateCopySchema = z9.object({
       brand: BrandContextSchema,
       brief: BriefInputSchema,
-      strategy: z7.object({
-        positioning: z7.string().max(2500),
-        coreMessage: z7.string().max(2e3),
-        audienceSegmentation: z7.object({
-          cold: z7.string().max(1500).optional(),
-          warm: z7.string().max(1500).optional(),
-          hot: z7.string().max(1500).optional()
+      strategy: z9.object({
+        positioning: z9.string().max(2500),
+        coreMessage: z9.string().max(2e3),
+        audienceSegmentation: z9.object({
+          cold: z9.string().max(1500).optional(),
+          warm: z9.string().max(1500).optional(),
+          hot: z9.string().max(1500).optional()
         }).optional(),
-        conversionStrategy: z7.string().max(2e3).optional()
+        conversionStrategy: z9.string().max(2e3).optional()
       })
     });
-    GenerateBriefsSchema = z7.object({
+    GenerateBriefsSchema = z9.object({
       brand: BrandContextSchema,
       brief: BriefInputSchema,
-      strategyCoreMessage: z7.string().max(600).optional().default(""),
-      approvedHeadlines: z7.array(z7.string().max(240)).max(6).optional().default([]),
-      primaryAdTexts: z7.array(
-        z7.object({
-          title: z7.string().max(120).optional(),
-          category: z7.string().max(80).optional(),
-          text: z7.string().max(1200),
-          utmContent: z7.string().max(80).optional()
+      strategyCoreMessage: z9.string().max(600).optional().default(""),
+      approvedHeadlines: z9.array(z9.string().max(240)).max(6).optional().default([]),
+      primaryAdTexts: z9.array(
+        z9.object({
+          title: z9.string().max(120).optional(),
+          category: z9.string().max(80).optional(),
+          text: z9.string().max(1200),
+          utmContent: z9.string().max(80).optional()
         })
       ).max(6).optional().default([])
     });
-    GenerateVisualsSchema = z7.object({
+    GenerateVisualsSchema = z9.object({
       brand: BrandContextSchema,
       brief: BriefInputSchema,
-      creativeBriefs: z7.array(
-        z7.object({
-          id: z7.string().max(128),
-          conceptName: z7.string().max(160),
-          visualDirection: z7.string().max(500),
-          headline: z7.string().max(240),
-          supportingCopy: z7.string().max(450),
-          cta: z7.string().max(80),
-          aspectRatio: z7.string().max(16).optional().default("1:1"),
-          photoCategory: z7.string().max(40).optional(),
-          utmContent: z7.string().max(80).optional()
+      creativeBriefs: z9.array(
+        z9.object({
+          id: z9.string().max(128),
+          conceptName: z9.string().max(160),
+          visualDirection: z9.string().max(500),
+          headline: z9.string().max(240),
+          supportingCopy: z9.string().max(450),
+          cta: z9.string().max(80),
+          aspectRatio: z9.string().max(16).optional().default("1:1"),
+          photoCategory: z9.string().max(40).optional(),
+          utmContent: z9.string().max(80).optional()
         })
       ).min(1).max(6),
-      primaryBodyCopy: z7.string().max(1e3).optional().default("")
+      primaryBodyCopy: z9.string().max(1e3).optional().default("")
     });
     CAMPAIGN_SYSTEM_INSTRUCTION = `You are a Principal Full-Funnel Growth Strategist, Direct-Response Copywriter, and Paid Acquisition Creative Director.
 RULES:
@@ -12413,8 +14392,689 @@ RULES:
   }
 });
 
+// server/routes/brandLogoRoutes.ts
+var brandLogoRoutes_exports = {};
+__export(brandLogoRoutes_exports, {
+  createBrandLogoRouter: () => createBrandLogoRouter
+});
+import { Router as Router10 } from "express";
+import { z as z10 } from "zod";
+import { GoogleGenAI as GoogleGenAI4, Type as Type3 } from "@google/genai";
+function isUsableGeminiApiKey3(raw) {
+  if (!raw || raw.length < 20) return false;
+  const lower = raw.toLowerCase();
+  if (raw === "MY_GEMINI_API_KEY" || lower === "undefined" || lower === "null" || lower.includes("placeholder") || lower.includes("dummy") || /^your[_-]/i.test(raw) || /^replace[_-]/i.test(raw)) {
+    return false;
+  }
+  return true;
+}
+function resolveGeminiClient() {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    process.env.API_KEY
+  ].map((v) => (v || "").trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+  const apiKey = candidates.find(isUsableGeminiApiKey3) || "";
+  if (!apiKey) {
+    const err = new Error(
+      "GEMINI_API_KEY is not configured on the server. Please add or select a valid GEMINI_API_KEY in Settings > Secrets."
+    );
+    err.statusCode = 500;
+    throw err;
+  }
+  return new GoogleGenAI4({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build"
+      }
+    }
+  });
+}
+function mapGeminiErrorStatus3(err) {
+  const statusFromErr = typeof err?.statusCode === "number" ? err.statusCode : 0;
+  const sdkStatus = typeof err?.status === "number" ? err.status : 0;
+  const msg = err instanceof Error ? err.message : String(err);
+  const lower = msg.toLowerCase();
+  if (statusFromErr === 503 || statusFromErr === 500 && lower.includes("not configured") || lower.includes("not configured") || lower.includes("placeholder")) {
+    return {
+      status: 500,
+      code: "AI_PROVIDER_NOT_CONFIGURED",
+      message: "GEMINI_API_KEY is not configured on the server. Please select a valid key in Settings > Secrets."
+    };
+  }
+  if (sdkStatus === 429 || lower.includes("429") || lower.includes("resource_exhausted")) {
+    return {
+      status: 429,
+      code: "AI_RATE_LIMITED",
+      message: "Gemini API rate limit reached. Please wait a moment and try again."
+    };
+  }
+  if (sdkStatus === 401 || sdkStatus === 403 || lower.includes("api_key_invalid") || lower.includes("api key not valid") || lower.includes("permission_denied")) {
+    return {
+      status: 500,
+      code: "AI_PROVIDER_AUTH_ERROR",
+      message: "Gemini API credentials were rejected. Please verify GEMINI_API_KEY in Settings > Secrets."
+    };
+  }
+  if (lower.includes("timeout") || lower.includes("aborted")) {
+    return {
+      status: 500,
+      code: "AI_PROVIDER_TIMEOUT",
+      message: "Gemini logo generation timed out. Please retry."
+    };
+  }
+  return {
+    status: 500,
+    code: "AI_PROVIDER_ERROR",
+    message: msg.slice(0, 220) || "Gemini logo generation failed."
+  };
+}
+function isValidHex3(color, fallback) {
+  if (typeof color === "string" && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(color.trim())) {
+    return color.trim().toUpperCase();
+  }
+  return fallback;
+}
+function escapeXml(str) {
+  return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+function sanitizeSvgMarkup(rawSvg, fallbackColors, businessName, archetype) {
+  const cleaned = String(rawSvg || "").trim().replace(/^```(?:svg|xml)?\s*/i, "").replace(/```\s*$/i, "").replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "").replace(/<foreignObject[\s\S]*?>[\s\S]*?<\/foreignObject>/gi, "").replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/javascript:/gi, "");
+  const svgMatch = cleaned.match(/<svg[\s\S]*<\/svg>/i);
+  if (svgMatch && svgMatch[0].length > 80 && /<(path|circle|rect|polygon|polyline|line|ellipse|g)/i.test(svgMatch[0])) {
+    let svg = svgMatch[0];
+    if (!/xmlns\s*=/i.test(svg)) {
+      svg = svg.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+    }
+    if (!/viewBox\s*=/i.test(svg)) {
+      svg = svg.replace(/^<svg/i, '<svg viewBox="0 0 240 240"');
+    }
+    return svg;
+  }
+  const words = businessName.trim().split(/\s+/).filter(Boolean);
+  const initials = words.length >= 2 ? (words[0][0] + words[1][0]).toUpperCase() : businessName.slice(0, 2).toUpperCase() || "NB";
+  const p = fallbackColors.primary;
+  const a = fallbackColors.accent;
+  const s = fallbackColors.secondary;
+  if (archetype === "monogram_emblem") {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <rect x="24" y="24" width="192" height="192" rx="44" fill="${s}"/>
+  <rect x="38" y="38" width="164" height="164" rx="34" fill="none" stroke="${a}" stroke-width="4" stroke-opacity="0.75"/>
+  <path d="M120 56L176 88V152L120 184L64 152V88L120 56Z" fill="${p}" fill-opacity="0.22" stroke="${p}" stroke-width="5"/>
+  <text x="120" y="138" font-family="Plus Jakarta Sans, Inter, sans-serif" font-size="60" font-weight="800" fill="#FFFFFF" text-anchor="middle" letter-spacing="-2">${escapeXml(initials)}</text>
+</svg>`;
+  }
+  if (archetype === "editorial_badge") {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <circle cx="120" cy="120" r="92" fill="${p}"/>
+  <circle cx="120" cy="120" r="76" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-opacity="0.45"/>
+  <path d="M84 154C84 114 116 86 158 86C158 128 128 154 84 154Z" fill="#FFFFFF"/>
+  <circle cx="152" cy="148" r="14" fill="${a}"/>
+</svg>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <linearGradient id="logoGradPrimary" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${p}"/>
+      <stop offset="100%" stop-color="${a}"/>
+    </linearGradient>
+  </defs>
+  <rect x="20" y="20" width="200" height="200" rx="48" fill="url(#logoGradPrimary)"/>
+  <path d="M68 158L120 64L172 158H142L120 116L98 158H68Z" fill="#FFFFFF"/>
+  <circle cx="120" cy="146" r="12" fill="${s}"/>
+</svg>`;
+}
+function buildSvgLockup(params) {
+  const textColor = params.mode === "dark" ? "#F8FAFC" : "#111318";
+  const subColor = params.mode === "dark" ? "#94A3B8" : "#52545A";
+  const bgColor = params.mode === "dark" ? "#0B0F17" : "#FFFFFF";
+  const borderColor = params.mode === "dark" ? "#1E293B" : "#E8E4DC";
+  const vbMatch = params.iconSvg.match(/viewBox\s*=\s*["']([^"']+)["']/i);
+  const viewBox = vbMatch ? vbMatch[1] : "0 0 240 240";
+  const inner = params.iconSvg.replace(/^[\s\S]*?<svg[^>]*>/i, "").replace(/<\/svg>\s*$/i, "");
+  const cleanName = escapeXml(params.businessName.slice(0, 28));
+  const cleanTag = escapeXml(params.tagline.slice(0, 48));
+  const nameFontSize = params.businessName.length > 18 ? 26 : 32;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 180" width="640" height="180">
+  <rect width="640" height="180" rx="24" fill="${bgColor}" stroke="${borderColor}" stroke-width="2"/>
+  <svg x="36" y="30" width="120" height="120" viewBox="${escapeXml(viewBox)}">
+    ${inner}
+  </svg>
+  <line x1="180" y1="44" x2="180" y2="136" stroke="${params.accentColor}" stroke-opacity="0.35" stroke-width="2"/>
+  <text x="206" y="${params.includeTagline && cleanTag ? "86" : "100"}" font-family="'Plus Jakarta Sans', 'Inter', system-ui, sans-serif" font-size="${nameFontSize}" font-weight="800" fill="${textColor}" letter-spacing="-0.6">${cleanName}</text>
+  ${params.includeTagline && cleanTag ? `<text x="206" y="120" font-family="'Plus Jakarta Sans', 'Inter', system-ui, sans-serif" font-size="14" font-weight="600" fill="${subColor}" letter-spacing="0.4">${cleanTag}</text>` : ""}
+</svg>`;
+}
+function buildFoundationDossier(f) {
+  return [
+    "BUSINESS FOUNDATION DOSSIER:",
+    `- Business Name: ${f.businessName}`,
+    `- Industry / Niche: ${f.industry}`,
+    f.businessType ? `- Business Model / Type: ${f.businessType}` : "",
+    f.businessDescription ? `- What The Business Does: ${f.businessDescription}` : "",
+    f.productsAndServices ? `- Core Products & Services: ${f.productsAndServices}` : "",
+    f.targetAudience ? `- Ideal Customer Profile (ICP): ${f.targetAudience}` : "",
+    f.valueProposition ? `- Unique Value Proposition (UVP): ${f.valueProposition}` : "",
+    f.competitiveAdvantage ? `- Competitive Advantage / Moat: ${f.competitiveAdvantage}` : "",
+    f.brandPersonality ? `- Brand Personality & Tone: ${f.brandPersonality}` : "",
+    f.marketPositioning ? `- Market Positioning: ${f.marketPositioning}` : "",
+    f.painPoints.length ? `- Customer Pain Points Solved: ${f.painPoints.join(" | ")}` : "",
+    f.tagline ? `- Existing Tagline: ${f.tagline}` : "",
+    f.location ? `- Geographic Market / Location: ${f.location}` : "",
+    f.brandColors?.primary ? `- Brand Kit Palette Colors: Primary ${f.brandColors.primary}, Secondary ${f.brandColors.secondary || "#141413"}, Accent ${f.brandColors.accent || "#F59E0B"}` : ""
+  ].filter(Boolean).join("\n");
+}
+function parseJsonStrict2(rawText) {
+  const clean = rawText.trim().replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```\s*$/i, "").trim();
+  return JSON.parse(clean);
+}
+async function generateGeminiLogoRasterImage(params) {
+  const modelsToTry = params.imageQuality === "pro" ? [LOGO_IMAGE_PRO_MODEL, LOGO_IMAGE_STANDARD_MODEL] : [LOGO_IMAGE_STANDARD_MODEL, LOGO_IMAGE_PRO_MODEL];
+  let lastErrorNote = "";
+  for (const modelName of modelsToTry) {
+    try {
+      const imgConfig = {
+        aspectRatio: "1:1"
+      };
+      if (modelName === LOGO_IMAGE_PRO_MODEL) {
+        imgConfig.imageSize = "1K";
+      }
+      const response = await params.ai.models.generateContent({
+        model: modelName,
+        contents: {
+          parts: [
+            {
+              text: params.prompt
+            }
+          ]
+        },
+        config: {
+          imageConfig: imgConfig
+        }
+      });
+      const parts = response.candidates?.[0]?.content?.parts || [];
+      for (const part of parts) {
+        if (part.inlineData?.data) {
+          const mime = part.inlineData.mimeType || "image/png";
+          return {
+            imageUrl: `data:${mime};base64,${part.inlineData.data}`,
+            modelUsed: modelName
+          };
+        }
+      }
+    } catch (err) {
+      const msg = err?.message || String(err);
+      lastErrorNote = msg.slice(0, 160);
+      const lower = msg.toLowerCase();
+      if (lower.includes("api_key_invalid") || lower.includes("permission_denied")) {
+        break;
+      }
+    }
+  }
+  return {
+    imageUrl: null,
+    modelUsed: LOGO_CONCEPT_TEXT_MODEL,
+    errorNote: lastErrorNote || "Image raster model unavailable; vector SVG mark active."
+  };
+}
+function createBrandLogoRouter(deps) {
+  const router = Router10();
+  router.post("/generate", requireAuth, async (req, res) => {
+    const parsed = GenerateThreeLogosSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: parsed.error.errors[0]?.message || "Invalid logo generation request."
+      });
+    }
+    const uid = req.auth.uid;
+    const creditCost = 5;
+    try {
+      const available = await deps.getUserAvailableCredits(uid);
+      if (available < creditCost) {
+        return res.status(402).json({
+          success: false,
+          error: "INSUFFICIENT_CREDITS",
+          required: creditCost,
+          available,
+          message: `Generating 3 AI logo concepts requires ${creditCost} credits, but you have ${available} remaining.`
+        });
+      }
+      const ai = resolveGeminiClient();
+      const {
+        foundation,
+        styleDirection,
+        colorStrategy,
+        symbolMotif,
+        includeTagline,
+        imageQuality
+      } = parsed.data;
+      const brandPrimary = isValidHex3(foundation.brandColors?.primary, "#1D4ED8");
+      const brandSecondary = isValidHex3(foundation.brandColors?.secondary, "#111318");
+      const brandAccent = isValidHex3(foundation.brandColors?.accent, "#F59E0B");
+      const systemInstruction = `You are a Principal Brand Identity Director (Pentagram / Wolff Olins caliber) creating bespoke commercial brand marks and vector SVG symbols.
+STRICT DESIGN RULES:
+1. Design THREE GENUINELY DISTINCT logo concepts tailored specifically to the business's industry, audience, positioning, and personality:
+   - Concept 0: archetype "iconic_mark" \u2014 A distinctive, memorable geometric/abstract symbol capturing the business's core value or transformation.
+   - Concept 1: archetype "monogram_emblem" \u2014 An architectural monogram, shield, or interlocking letterform mark built from the brand's initials with bespoke geometry.
+   - Concept 2: archetype "editorial_badge" \u2014 A refined modern badge/wordmark emblem combining crisp typography character with an unexpected minimalist visual motif.
+2. NEVER generate generic placeholder triangles or clipart stars. Craft bespoke vector <svg viewBox="0 0 240 240"> symbol artwork using clean paths, negative space, golden-ratio curves, geometric cuts, and harmonious proportions.
+3. Keep SVG markup self-contained, crisp, valid XML (xmlns="http://www.w3.org/2000/svg", viewBox="0 0 240 240"), zero external images or scripts, and visibly legible at both 32px favicon size and 512px display size.
+4. For each concept's "imageGenerationPrompt", write an expert studio graphic-design prompt for a flat minimalist vector-style commercial logo centered on a solid clean white (#FFFFFF) or deep obsidian (#0B0F17) background: crisp edges, balanced negative space, NO 3D mockup frames, NO business cards, NO T-shirts, NO watermarks, NO cluttered small text.
+5. Respect the user's Color Strategy:
+   - "brand_palette": Anchor palettes directly in Primary (${brandPrimary}), Secondary (${brandSecondary}), Accent (${brandAccent}).
+   - "refined_harmony": Evolve cohesive, elevated studio hex pairings inspired by the industry and brand personality.
+   - "monochrome_contrast": High-contrast editorial monochrome ink + metallic/warm highlight accent.`;
+      const prompt = [
+        buildFoundationDossier(foundation),
+        "",
+        "CREATIVE BRIEF PARAMETERS:",
+        `- Style Direction Preference: ${styleDirection === "auto" ? "Choose best fit from Business Foundation" : styleDirection}`,
+        `- Color Strategy: ${colorStrategy}`,
+        symbolMotif ? `- Requested Visual Motif / Metaphor: ${symbolMotif}` : "",
+        `- Include Tagline in Lockup: ${includeTagline ? "Yes" : "No"}`,
+        "",
+        "Generate exactly 3 distinct logo concepts (indexes 0, 1, 2 matching archetypes: iconic_mark, monogram_emblem, editorial_badge). Return strict JSON matching the schema."
+      ].filter(Boolean).join("\n");
+      const textResponse = await ai.models.generateContent({
+        model: LOGO_CONCEPT_TEXT_MODEL,
+        contents: prompt,
+        config: {
+          systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type3.OBJECT,
+            properties: {
+              concepts: {
+                type: Type3.ARRAY,
+                items: {
+                  type: Type3.OBJECT,
+                  properties: {
+                    archetype: { type: Type3.STRING },
+                    conceptName: { type: Type3.STRING },
+                    taglineLockup: { type: Type3.STRING },
+                    rationale: { type: Type3.STRING },
+                    symbolismBreakdown: { type: Type3.STRING },
+                    typographyStyle: { type: Type3.STRING },
+                    surfacePreference: { type: Type3.STRING },
+                    palette: {
+                      type: Type3.OBJECT,
+                      properties: {
+                        primary: { type: Type3.STRING },
+                        secondary: { type: Type3.STRING },
+                        accent: { type: Type3.STRING },
+                        surfaceLight: { type: Type3.STRING },
+                        surfaceDark: { type: Type3.STRING }
+                      },
+                      required: ["primary", "secondary", "accent"]
+                    },
+                    svgIconMarkup: { type: Type3.STRING },
+                    imageGenerationPrompt: { type: Type3.STRING }
+                  },
+                  required: [
+                    "archetype",
+                    "conceptName",
+                    "rationale",
+                    "symbolismBreakdown",
+                    "typographyStyle",
+                    "palette",
+                    "svgIconMarkup",
+                    "imageGenerationPrompt"
+                  ]
+                }
+              }
+            },
+            required: ["concepts"]
+          }
+        }
+      });
+      const rawText = (textResponse.text || "").trim();
+      if (!rawText) {
+        return res.status(422).json({
+          success: false,
+          error: "AI_EMPTY_RESPONSE",
+          message: "Gemini returned empty logo concept specifications. Please retry."
+        });
+      }
+      const parsedJson = parseJsonStrict2(rawText);
+      const rawConcepts = Array.isArray(parsedJson.concepts) ? parsedJson.concepts.slice(0, 3) : [];
+      if (rawConcepts.length === 0) {
+        return res.status(422).json({
+          success: false,
+          error: "AI_INVALID_SCHEMA",
+          message: "Gemini did not return logo concepts. Please retry."
+        });
+      }
+      const orderedArchetypes = [
+        "iconic_mark",
+        "monogram_emblem",
+        "editorial_badge"
+      ];
+      const preparedConcepts = rawConcepts.map((c, idx) => {
+        const archetype = orderedArchetypes[idx] || "iconic_mark";
+        const pal = c.palette || {};
+        const colors = {
+          primary: isValidHex3(pal.primary, brandPrimary),
+          secondary: isValidHex3(pal.secondary, brandSecondary),
+          accent: isValidHex3(pal.accent, brandAccent),
+          surfaceLight: isValidHex3(pal.surfaceLight, "#FAF9F6"),
+          surfaceDark: isValidHex3(pal.surfaceDark, "#0B0F17")
+        };
+        const safeSvg = sanitizeSvgMarkup(c.svgIconMarkup, colors, foundation.businessName, archetype);
+        const taglineLockup = String(
+          c.taglineLockup || foundation.tagline || foundation.industry || ""
+        ).slice(0, 64);
+        const imagePrompt = `${String(c.imageGenerationPrompt || "").trim()}. Minimalist professional brand logo design for "${foundation.businessName}" (${foundation.industry}), centered vector emblem style, crisp flat geometry, color accents ${colors.primary} and ${colors.accent}, isolated on clean solid studio background, no photography mockups, no extra clutter, no watermark.`;
+        return {
+          id: `logo_concept_${Date.now()}_${idx + 1}`,
+          archetype,
+          archetypeLabel: archetype === "iconic_mark" ? "Iconic Symbol Mark" : archetype === "monogram_emblem" ? "Monogram & Crest" : "Editorial Emblem",
+          conceptName: String(c.conceptName || `Concept ${idx + 1}`).slice(0, 80),
+          taglineLockup,
+          rationale: String(c.rationale || "").slice(0, 400),
+          symbolismBreakdown: String(c.symbolismBreakdown || "").slice(0, 320),
+          typographyStyle: String(c.typographyStyle || "Plus Jakarta Sans Bold").slice(0, 100),
+          surfacePreference: c.surfacePreference === "dark" ? "dark" : "light",
+          palette: colors,
+          svgIconMarkup: safeSvg,
+          svgLockupLight: buildSvgLockup({
+            iconSvg: safeSvg,
+            businessName: foundation.businessName,
+            tagline: taglineLockup,
+            includeTagline,
+            mode: "light",
+            accentColor: colors.accent
+          }),
+          svgLockupDark: buildSvgLockup({
+            iconSvg: safeSvg,
+            businessName: foundation.businessName,
+            tagline: taglineLockup,
+            includeTagline,
+            mode: "dark",
+            accentColor: colors.accent
+          }),
+          imagePrompt
+        };
+      });
+      const rasterResults = await Promise.all(
+        preparedConcepts.map(
+          (concept) => generateGeminiLogoRasterImage({
+            ai,
+            prompt: concept.imagePrompt,
+            imageQuality
+          })
+        )
+      );
+      let rasterSucceededCount = 0;
+      let firstImageWarning = "";
+      const finalConcepts = preparedConcepts.map((concept, idx) => {
+        const raster = rasterResults[idx];
+        if (raster?.imageUrl) rasterSucceededCount += 1;
+        if (!raster?.imageUrl && raster?.errorNote && !firstImageWarning) {
+          firstImageWarning = raster.errorNote;
+        }
+        return {
+          id: concept.id,
+          archetype: concept.archetype,
+          archetypeLabel: concept.archetypeLabel,
+          conceptName: concept.conceptName,
+          taglineLockup: concept.taglineLockup,
+          rationale: concept.rationale,
+          symbolismBreakdown: concept.symbolismBreakdown,
+          typographyStyle: concept.typographyStyle,
+          surfacePreference: concept.surfacePreference,
+          palette: concept.palette,
+          svgIconMarkup: concept.svgIconMarkup,
+          svgLockupLight: concept.svgLockupLight,
+          svgLockupDark: concept.svgLockupDark,
+          imageUrl: raster?.imageUrl || null,
+          modelUsed: raster?.modelUsed || LOGO_CONCEPT_TEXT_MODEL
+        };
+      });
+      const deduction = await deps.performCreditDeduction(uid, creditCost, {
+        endpoint: "/api/brand/logos/generate",
+        action: "brand_logo_3_concepts"
+      });
+      res.setHeader("X-User-Remaining-Credits", deduction.remaining.toString());
+      res.setHeader("Access-Control-Expose-Headers", "X-User-Remaining-Credits");
+      return res.json({
+        success: true,
+        concepts: finalConcepts,
+        rasterCount: rasterSucceededCount,
+        imageWarning: rasterSucceededCount === 0 && firstImageWarning ? firstImageWarning : void 0,
+        remainingCredits: deduction.remaining,
+        generatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    } catch (err) {
+      const mapped = mapGeminiErrorStatus3(err);
+      return res.status(mapped.status).json({
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      });
+    }
+  });
+  router.post("/regenerate-one", requireAuth, async (req, res) => {
+    const parsed = RegenerateSingleLogoSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: parsed.error.errors[0]?.message || "Invalid single logo regeneration payload."
+      });
+    }
+    const uid = req.auth.uid;
+    const creditCost = 2;
+    try {
+      const available = await deps.getUserAvailableCredits(uid);
+      if (available < creditCost) {
+        return res.status(402).json({
+          success: false,
+          error: "INSUFFICIENT_CREDITS",
+          required: creditCost,
+          available,
+          message: `Regenerating a logo concept requires ${creditCost} credits, but you have ${available} remaining.`
+        });
+      }
+      const ai = resolveGeminiClient();
+      const {
+        foundation,
+        archetype,
+        styleDirection,
+        colorStrategy,
+        symbolMotif,
+        includeTagline,
+        imageQuality,
+        previousConceptName
+      } = parsed.data;
+      const brandPrimary = isValidHex3(foundation.brandColors?.primary, "#1D4ED8");
+      const brandSecondary = isValidHex3(foundation.brandColors?.secondary, "#111318");
+      const brandAccent = isValidHex3(foundation.brandColors?.accent, "#F59E0B");
+      const archetypeInstruction = archetype === "iconic_mark" ? "Design an original geometric/abstract symbolic emblem capturing the business's transformation." : archetype === "monogram_emblem" ? "Design a distinct architectural monogram or crest built from the brand initials." : "Design a refined editorial emblem combining minimal character geometry with structural balance.";
+      const prompt = [
+        buildFoundationDossier(foundation),
+        "",
+        `TARGET ARCHETYPE: ${archetype} \u2014 ${archetypeInstruction}`,
+        previousConceptName ? `IMPORTANT: Create a completely fresh direction different from "${previousConceptName}".` : "",
+        `Style Direction: ${styleDirection}`,
+        `Color Strategy: ${colorStrategy} (Brand Palette ref: Primary ${brandPrimary}, Secondary ${brandSecondary}, Accent ${brandAccent})`,
+        symbolMotif ? `Requested Motif: ${symbolMotif}` : "",
+        `Craft a self-contained <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"> icon mark and a detailed crisp studio logo generation prompt.`
+      ].filter(Boolean).join("\n");
+      const textResponse = await ai.models.generateContent({
+        model: LOGO_CONCEPT_TEXT_MODEL,
+        contents: prompt,
+        config: {
+          systemInstruction: "You are a Principal Brand Identity Director crafting a fresh, high-contrast vector SVG logo concept and studio visual prompt. Return strict JSON.",
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type3.OBJECT,
+            properties: {
+              conceptName: { type: Type3.STRING },
+              taglineLockup: { type: Type3.STRING },
+              rationale: { type: Type3.STRING },
+              symbolismBreakdown: { type: Type3.STRING },
+              typographyStyle: { type: Type3.STRING },
+              surfacePreference: { type: Type3.STRING },
+              palette: {
+                type: Type3.OBJECT,
+                properties: {
+                  primary: { type: Type3.STRING },
+                  secondary: { type: Type3.STRING },
+                  accent: { type: Type3.STRING },
+                  surfaceLight: { type: Type3.STRING },
+                  surfaceDark: { type: Type3.STRING }
+                },
+                required: ["primary", "secondary", "accent"]
+              },
+              svgIconMarkup: { type: Type3.STRING },
+              imageGenerationPrompt: { type: Type3.STRING }
+            },
+            required: [
+              "conceptName",
+              "rationale",
+              "symbolismBreakdown",
+              "typographyStyle",
+              "palette",
+              "svgIconMarkup",
+              "imageGenerationPrompt"
+            ]
+          }
+        }
+      });
+      const rawText = (textResponse.text || "").trim();
+      if (!rawText) {
+        return res.status(422).json({
+          success: false,
+          error: "AI_EMPTY_RESPONSE",
+          message: "Gemini returned an empty response. Please retry."
+        });
+      }
+      const c = parseJsonStrict2(rawText);
+      const pal = c.palette || {};
+      const colors = {
+        primary: isValidHex3(pal.primary, brandPrimary),
+        secondary: isValidHex3(pal.secondary, brandSecondary),
+        accent: isValidHex3(pal.accent, brandAccent),
+        surfaceLight: isValidHex3(pal.surfaceLight, "#FAF9F6"),
+        surfaceDark: isValidHex3(pal.surfaceDark, "#0B0F17")
+      };
+      const safeSvg = sanitizeSvgMarkup(c.svgIconMarkup, colors, foundation.businessName, archetype);
+      const taglineLockup = String(c.taglineLockup || foundation.tagline || foundation.industry || "").slice(0, 64);
+      const imagePrompt = `${String(c.imageGenerationPrompt || "").trim()}. Minimalist professional brand logo design for "${foundation.businessName}" (${foundation.industry}), centered vector emblem style, crisp flat geometry, color accents ${colors.primary} and ${colors.accent}, isolated on clean solid studio background, no photography mockups, no watermark.`;
+      const raster = await generateGeminiLogoRasterImage({
+        ai,
+        prompt: imagePrompt,
+        imageQuality
+      });
+      const deduction = await deps.performCreditDeduction(uid, creditCost, {
+        endpoint: "/api/brand/logos/regenerate-one",
+        action: "brand_logo_regenerate_single"
+      });
+      res.setHeader("X-User-Remaining-Credits", deduction.remaining.toString());
+      res.setHeader("Access-Control-Expose-Headers", "X-User-Remaining-Credits");
+      return res.json({
+        success: true,
+        concept: {
+          id: `logo_concept_${Date.now()}_${archetype}`,
+          archetype,
+          archetypeLabel: archetype === "iconic_mark" ? "Iconic Symbol Mark" : archetype === "monogram_emblem" ? "Monogram & Crest" : "Editorial Emblem",
+          conceptName: String(c.conceptName || "Refined Brand Mark").slice(0, 80),
+          taglineLockup,
+          rationale: String(c.rationale || "").slice(0, 400),
+          symbolismBreakdown: String(c.symbolismBreakdown || "").slice(0, 320),
+          typographyStyle: String(c.typographyStyle || "Plus Jakarta Sans Bold").slice(0, 100),
+          surfacePreference: c.surfacePreference === "dark" ? "dark" : "light",
+          palette: colors,
+          svgIconMarkup: safeSvg,
+          svgLockupLight: buildSvgLockup({
+            iconSvg: safeSvg,
+            businessName: foundation.businessName,
+            tagline: taglineLockup,
+            includeTagline,
+            mode: "light",
+            accentColor: colors.accent
+          }),
+          svgLockupDark: buildSvgLockup({
+            iconSvg: safeSvg,
+            businessName: foundation.businessName,
+            tagline: taglineLockup,
+            includeTagline,
+            mode: "dark",
+            accentColor: colors.accent
+          }),
+          imageUrl: raster?.imageUrl || null,
+          modelUsed: raster?.modelUsed || LOGO_CONCEPT_TEXT_MODEL
+        },
+        remainingCredits: deduction.remaining,
+        generatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    } catch (err) {
+      const mapped = mapGeminiErrorStatus3(err);
+      return res.status(mapped.status).json({
+        success: false,
+        error: mapped.code,
+        message: mapped.message
+      });
+    }
+  });
+  return router;
+}
+var LOGO_CONCEPT_TEXT_MODEL, LOGO_IMAGE_STANDARD_MODEL, LOGO_IMAGE_PRO_MODEL, FoundationContextSchema, GenerateThreeLogosSchema, RegenerateSingleLogoSchema;
+var init_brandLogoRoutes = __esm({
+  "server/routes/brandLogoRoutes.ts"() {
+    init_authMiddleware();
+    LOGO_CONCEPT_TEXT_MODEL = "gemini-4-hydrogen";
+    LOGO_IMAGE_STANDARD_MODEL = "gemini-3.1-flash-lite-image";
+    LOGO_IMAGE_PRO_MODEL = "gemini-nano-banana-2.1";
+    FoundationContextSchema = z10.object({
+      businessName: z10.string().trim().min(1).max(160),
+      industry: z10.string().max(180).optional().default("Modern Digital Business"),
+      businessType: z10.string().max(120).optional().default(""),
+      businessDescription: z10.string().max(1500).optional().default(""),
+      productsAndServices: z10.string().max(800).optional().default(""),
+      targetAudience: z10.string().max(400).optional().default("Decision makers and modern buyers"),
+      valueProposition: z10.string().max(600).optional().default(""),
+      competitiveAdvantage: z10.string().max(500).optional().default(""),
+      brandPersonality: z10.string().max(240).optional().default("Authoritative, modern, trustworthy"),
+      marketPositioning: z10.string().max(400).optional().default(""),
+      painPoints: z10.array(z10.string().max(240)).max(8).optional().default([]),
+      tagline: z10.string().max(240).optional().default(""),
+      location: z10.string().max(160).optional().default(""),
+      websiteUrl: z10.string().max(240).optional().default(""),
+      brandColors: z10.object({
+        primary: z10.string().max(32).optional(),
+        secondary: z10.string().max(32).optional(),
+        accent: z10.string().max(32).optional(),
+        background: z10.string().max(32).optional()
+      }).optional()
+    });
+    GenerateThreeLogosSchema = z10.object({
+      foundation: FoundationContextSchema,
+      styleDirection: z10.string().max(120).optional().default("auto"),
+      colorStrategy: z10.enum(["brand_palette", "refined_harmony", "monochrome_contrast"]).optional().default("brand_palette"),
+      symbolMotif: z10.string().max(240).optional().default(""),
+      includeTagline: z10.boolean().optional().default(true),
+      imageQuality: z10.enum(["standard", "pro"]).optional().default("standard")
+    });
+    RegenerateSingleLogoSchema = z10.object({
+      foundation: FoundationContextSchema,
+      archetype: z10.enum(["iconic_mark", "monogram_emblem", "editorial_badge"]),
+      conceptIndex: z10.number().int().min(0).max(2).optional().default(0),
+      styleDirection: z10.string().max(120).optional().default("auto"),
+      colorStrategy: z10.enum(["brand_palette", "refined_harmony", "monochrome_contrast"]).optional().default("brand_palette"),
+      symbolMotif: z10.string().max(240).optional().default(""),
+      includeTagline: z10.boolean().optional().default(true),
+      imageQuality: z10.enum(["standard", "pro"]).optional().default("standard"),
+      previousConceptName: z10.string().max(160).optional().default("")
+    });
+  }
+});
+
 // server/services/leadDiscoveryService.ts
-import { GoogleGenAI as GoogleGenAI3 } from "@google/genai";
+import { GoogleGenAI as GoogleGenAI5 } from "@google/genai";
 function decodeHtmlEntities(input) {
   return input.replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&nbsp;/gi, " ").replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code))).replace(/\s+/g, " ").trim();
 }
@@ -12787,7 +15447,7 @@ async function mapWithConcurrency(items, limit, fn) {
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return results;
 }
-function isUsableGeminiApiKey2(raw) {
+function isUsableGeminiApiKey4(raw) {
   const clean = (raw || "").trim().replace(/^["']|["']$/g, "");
   if (!clean || clean.length < 20) return false;
   const lower = clean.toLowerCase();
@@ -12795,14 +15455,14 @@ function isUsableGeminiApiKey2(raw) {
 }
 function resolveGeminiKey() {
   const candidates = [process.env.GEMINI_API_KEY, process.env.GOOGLE_API_KEY].map((v) => (v || "").trim().replace(/^["']|["']$/g, "")).filter(Boolean);
-  return candidates.find(isUsableGeminiApiKey2) || "";
+  return candidates.find(isUsableGeminiApiKey4) || "";
 }
 async function discoverViaGeminiSearchGrounding(params) {
   const apiKey = resolveGeminiKey();
   if (!apiKey) {
     return { leads: [], groundingSources: [] };
   }
-  const ai = new GoogleGenAI3({
+  const ai = new GoogleGenAI5({
     apiKey,
     httpOptions: { headers: { "User-Agent": "aistudio-build" } }
   });
@@ -13487,9 +16147,9 @@ var leadDiscoveryRoutes_exports = {};
 __export(leadDiscoveryRoutes_exports, {
   createLeadDiscoveryRouter: () => createLeadDiscoveryRouter
 });
-import { Router as Router8 } from "express";
+import { Router as Router11 } from "express";
 function createLeadDiscoveryRouter(deps) {
-  const router = Router8();
+  const router = Router11();
   router.post("/scrape", async (req, res) => {
     await deps.ensureFirebaseInit();
     const {
@@ -14212,11 +16872,11 @@ import express4 from "express";
 import path9 from "path";
 import fs9 from "fs";
 import { fileURLToPath } from "url";
-import { GoogleGenAI as GoogleGenAI4 } from "@google/genai";
+import { GoogleGenAI as GoogleGenAI6 } from "@google/genai";
 import dotenv from "dotenv";
 import admin6 from "firebase-admin";
 import { getFirestore } from "firebase-admin/firestore";
-import crypto8 from "crypto";
+import crypto9 from "crypto";
 var __defProp5 = Object.defineProperty;
 var __name4 = (target, value) => __defProp5(target, "name", { value, configurable: true });
 if (process.env.NOVACONTENT_PREBUILT_BOOTED !== "true" && process.env.NOVACONTENT_DIRECT_TS !== "true" && !process.execArgv.some((a) => a.includes("tsx")) && process.env.TSX_BOOTSTRAPPED !== "true") {
@@ -14266,15 +16926,17 @@ var { createWebinarRouter: createWebinarRouter2 } = await Promise.resolve().then
 var { createAuthVerificationRouter: createAuthVerificationRouter2 } = await Promise.resolve().then(() => (init_authVerificationRoutes(), authVerificationRoutes_exports));
 var { createDomainRouter: createDomainRouter2 } = await Promise.resolve().then(() => (init_domainRoutes(), domainRoutes_exports));
 var { createPageArchitectRouter: createPageArchitectRouter2 } = await Promise.resolve().then(() => (init_pageArchitectRoutes(), pageArchitectRoutes_exports));
+var { createPageSynthesisRouter: createPageSynthesisRouter2 } = await Promise.resolve().then(() => (init_pageSynthesisRoutes(), pageSynthesisRoutes_exports));
 var { createAdCreativeRouter: createAdCreativeRouter2 } = await Promise.resolve().then(() => (init_adCreativeRoutes(), adCreativeRoutes_exports));
 var { createCampaignRouter: createCampaignRouter2 } = await Promise.resolve().then(() => (init_campaignRoutes(), campaignRoutes_exports));
+var { createBrandLogoRouter: createBrandLogoRouter2 } = await Promise.resolve().then(() => (init_brandLogoRoutes(), brandLogoRoutes_exports));
 var { resolvePublishedSiteByHost: resolvePublishedSiteByHost2, resolvePublishedSiteBySlug: resolvePublishedSiteBySlug2, renderPublishedSitePageHtml: renderPublishedSitePageHtml2 } = await Promise.resolve().then(() => (init_domainService(), domainService_exports));
 var { logCredentialStatus: logCredentialStatus2, maskLicenseKey: maskLicenseKey2 } = await Promise.resolve().then(() => (init_appsumoSecretManager(), appsumoSecretManager_exports));
 var { applyAppSumoGrant: applyAppSumoGrant2, deductFromLedger: deductFromLedger2, reconcileAppSumoMonthlyReset: reconcileAppSumoMonthlyReset2, computeCalendarMonthlyCycle: computeCalendarMonthlyCycle2, getUserLedgerSummary: getUserLedgerSummary2 } = await Promise.resolve().then(() => (init_appsumoLedgerService(), appsumoLedgerService_exports));
 var { appsumoLicensesMap: appsumoLicensesMap2, persistLicensesToDisk: persistLicensesToDisk2, processAppSumoWebhookEvent: processAppSumoWebhookEvent2 } = await Promise.resolve().then(() => (init_appsumoLicensingService(), appsumoLicensingService_exports));
 var { generateOpenAIJson: generateOpenAIJson2, hasOpenAIApiKey: hasOpenAIApiKey2, resolveOpenAIApiKey: resolveOpenAIApiKey2 } = await Promise.resolve().then(() => (init_openaiClient(), openaiClient_exports));
 var { createLeadDiscoveryRouter: createLeadDiscoveryRouter2 } = await Promise.resolve().then(() => (init_leadDiscoveryRoutes(), leadDiscoveryRoutes_exports));
-function isUsableGeminiApiKey3(raw) {
+function isUsableGeminiApiKey5(raw) {
   const clean = (raw || "").trim().replace(/^["']|["']$/g, "");
   if (!clean || clean.length < 20) return false;
   const lower = clean.toLowerCase();
@@ -14285,7 +16947,7 @@ function isUsableGeminiApiKey3(raw) {
 }
 function resolveGeminiApiKey() {
   const candidates = [process.env.GEMINI_API_KEY, process.env.GOOGLE_API_KEY].map((v) => (v || "").trim().replace(/^["']|["']$/g, "")).filter(Boolean);
-  return candidates.find(isUsableGeminiApiKey3) || "";
+  return candidates.find(isUsableGeminiApiKey5) || "";
 }
 try {
   loadAllDealMirrorCodes2();
@@ -14498,7 +17160,10 @@ app.get("/api/health", (req, res) => {
 });
 var authOptions = { getAdminEmails: () => process.env.ADMIN_EMAILS || "reachekdave124@gmail.com" };
 var { requireAuth: requireAuth2, optionalAuth: optionalAuth2, requireAdmin: requireAdmin2 } = createAuthMiddleware2(authOptions);
-var isFastPathApi = (reqPath) => reqPath === "/health" || reqPath === "/appsumo/warmup" || reqPath === "/appsumo/webhook" || reqPath === "/appsumo/webhook1";
+var isFastPathApi = (reqPath) => {
+  const p = reqPath.replace(/\/+$/, "") || "/";
+  return p === "/health" || p === "/appsumo/warmup" || p === "/appsumo/webhook" || p === "/appsumo/webhook1";
+};
 app.use("/api", async (req, _res, next) => {
   if (isFastPathApi(req.path)) return next();
   await ensureFirebaseInit();
@@ -15022,7 +17687,7 @@ app.post("/api/auth/send-password-reset", async (req, res) => {
       }
     }
     const otpCode = Math.floor(1e5 + Math.random() * 9e5).toString();
-    const token = crypto8.randomBytes(24).toString("hex");
+    const token = crypto9.randomBytes(24).toString("hex");
     const expiresAt = Date.now() + 30 * 60 * 1e3;
     const record = { email: cleanEmail, code: otpCode, token, expiresAt, used: false, resetLink: `${origin}/reset-password?code=${otpCode}&email=${encodeURIComponent(cleanEmail)}` };
     passwordResetTokensMemory.set(cleanEmail, record);
@@ -16074,7 +18739,7 @@ async function callGemini(prompt, isJson = false, model = "gemini-4-hydrogen") {
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured or is still set to a placeholder.");
   }
-  const ai = new GoogleGenAI4({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+  const ai = new GoogleGenAI6({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
   const validModel = getValidGeminiModel(model);
   const modelsToTry = Array.from(/* @__PURE__ */ new Set([validModel, "gemini-4-hydrogen", "gemini-3.1-flash-lite"]));
   let lastError = null;
@@ -18744,7 +21409,7 @@ var handleImageGeneration = __name4(async (req, res) => {
     await performCreditDeduction(userId, "image_gen");
     const geminiImgKey = resolveGeminiApiKey();
     if (geminiImgKey) {
-      const ai = new GoogleGenAI4({ apiKey: geminiImgKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+      const ai = new GoogleGenAI6({ apiKey: geminiImgKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
       const safeRatio = aspectRatio === "16:9" || aspectRatio === "9:16" || aspectRatio === "4:3" || aspectRatio === "3:4" ? aspectRatio : "1:1";
       try {
         const response = await ai.models.generateContent({ model: "gemini-3.1-flash-lite-image", contents: { parts: [{ text: prompt }] }, config: { imageConfig: { aspectRatio: safeRatio } } });
@@ -18859,7 +21524,7 @@ app.post("/api/generateImage", async (req, res) => {
     await performCreditDeduction(userId, "image_gen");
     const geminiImgKey = resolveGeminiApiKey();
     if (geminiImgKey) {
-      const ai = new GoogleGenAI4({ apiKey: geminiImgKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+      const ai = new GoogleGenAI6({ apiKey: geminiImgKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
       const safeRatio = aspectRatio === "16:9" || aspectRatio === "9:16" || aspectRatio === "4:3" || aspectRatio === "3:4" ? aspectRatio : "1:1";
       try {
         const response = await ai.models.generateContent({ model: "gemini-3.1-flash-lite-image", contents: { parts: [{ text: prompt }] }, config: { imageConfig: { aspectRatio: safeRatio } } });
@@ -20532,7 +23197,7 @@ app.post("/api/page-architect/generate", async (req, res) => {
     let aiRecommendations = null;
     if (apiKey && blueprint) {
       try {
-        const ai = new GoogleGenAI4({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+        const ai = new GoogleGenAI6({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
         const response = await ai.models.generateContent({ model: "gemini-4-hydrogen", contents: `You are the Lead Page Architect for NovaContent AI.
 Analyze this business blueprint and return a high-converting multi-page website copy & sitemap plan:
 Business Name: ${blueprint.businessName || "Business"}
@@ -20584,7 +23249,7 @@ app.post("/api/page-architect/ai-edit", async (req, res) => {
     let operations = [];
     if (apiKey) {
       try {
-        const ai = new GoogleGenAI4({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+        const ai = new GoogleGenAI6({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
         const prompt = `You are the NovaContent AI Page Architect Copilot.
 User Prompt: "${instruction}"
 Selected Section Component: "${currentSection?.component || "General"}"
@@ -21460,11 +24125,11 @@ function detectIndustryCategory(text) {
   return "general";
 }
 __name4(detectIndustryCategory, "detectIndustryCategory");
-function escapeXml(unsafe) {
+function escapeXml2(unsafe) {
   if (!unsafe) return "";
   return unsafe.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
-__name4(escapeXml, "escapeXml");
+__name4(escapeXml2, "escapeXml");
 function isLikelyValidGeminiKey2(k) {
   if (!k || typeof k !== "string") return false;
   const t = k.trim();
@@ -21499,12 +24164,12 @@ function generateHighEndBrandImageSvg(promptOrHeadline, aspectRatio = "1:1", sty
     height = 628;
   }
   const rawHeadline = briefContext?.headline || promptOrHeadline || "Transform Your Results";
-  const headline = escapeXml(sanitizeCustomerFacingCopy(rawHeadline));
+  const headline = escapeXml2(sanitizeCustomerFacingCopy(rawHeadline));
   const rawSub = briefContext?.supportingText || briefContext?.coreMessage || "Engineered for high-performing modern campaigns.";
-  const supportingText = escapeXml(sanitizeCustomerFacingCopy(rawSub));
+  const supportingText = escapeXml2(sanitizeCustomerFacingCopy(rawSub));
   const rawCta = briefContext?.cta || "Get Started \u2192";
-  const cta = escapeXml(sanitizeCustomerFacingCopy(rawCta));
-  const brandName = escapeXml(sanitizeCustomerFacingCopy(briefContext?.brandName || "NovaContent AI"));
+  const cta = escapeXml2(sanitizeCustomerFacingCopy(rawCta));
+  const brandName = escapeXml2(sanitizeCustomerFacingCopy(briefContext?.brandName || "NovaContent AI"));
   const designType = (briefContext?.designType || styleOrType || "").toLowerCase();
   const indKey = detectIndustryCategory(`${promptOrHeadline} ${designType} ${briefContext?.audience || ""} ${brandName}`);
   const brandColors = briefContext?.brandColors && briefContext.brandColors.length >= 2 ? briefContext.brandColors : indKey === "culinary" ? ["#f59e0b", "#b45309", "#fbbf24"] : indKey === "education" ? ["#3b82f6", "#1d4ed8", "#60a5fa"] : indKey === "fitness" ? ["#f43f5e", "#be123c", "#fb7185"] : indKey === "realestate" ? ["#14b8a6", "#0f766e", "#2dd4bf"] : ["#6366f1", "#4338ca", "#818cf8"];
@@ -21842,7 +24507,7 @@ app.post("/api/brand/image/generate", async (req, res) => {
   let generatedImageUrl = null;
   let usedModel = "gemini-3.1-flash-lite-image";
   if (apiKey) {
-    const ai = new GoogleGenAI4({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+    const ai = new GoogleGenAI6({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
     const modelsToTry = ["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1", "gemini-3-pro-image"];
     let quotaDepleted = false;
     for (const modelName of modelsToTry) {
@@ -21914,7 +24579,7 @@ app.post("/api/brand/image/edit", async (req, res) => {
         base64Data = matches[2];
       }
     }
-    const ai = new GoogleGenAI4({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+    const ai = new GoogleGenAI6({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
     const modelsToTry = ["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1", "gemini-3-pro-image"];
     let quotaDepleted = false;
     for (const modelName of modelsToTry) {
@@ -22161,7 +24826,7 @@ app.post("/api/design-engine/generate", async (req, res) => {
     let generatedImageUrl = null;
     let usedModel = "gemini-3.1-flash-lite-image";
     if (apiKey) {
-      const ai = new GoogleGenAI4({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+      const ai = new GoogleGenAI6({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
       const modelsToTry = ["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1", "gemini-3-pro-image"];
       let quotaDepleted = false;
       for (const modelName of modelsToTry) {
@@ -22247,7 +24912,7 @@ app.post("/api/design-engine/edit", async (req, res) => {
           base64Data = matches[2];
         }
       }
-      const ai = new GoogleGenAI4({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+      const ai = new GoogleGenAI6({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
       const modelsToTry = ["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1", "gemini-3-pro-image"];
       let quotaDepleted = false;
       for (const modelName of modelsToTry) {
@@ -22417,7 +25082,7 @@ app.post("/api/page-architect/blueprint-generate", async (req, res) => {
     const apiKey = resolveGeminiApiKey();
     if (apiKey) {
       try {
-        const ai = new GoogleGenAI4({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+        const ai = new GoogleGenAI6({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
         const prompt = `You are Funnel Architect, the Direct-Response Conversion Strategist for NovaContent AI.
 Generate a tailored, high-converting headline, subheadline, and primary CTA for a ${nicheDef.title} website.
 
@@ -22506,7 +25171,7 @@ var handlePageArchitectAITransform = __name4(async (req, res) => {
     const apiKey = resolveGeminiApiKey();
     if (apiKey) {
       try {
-        const ai = new GoogleGenAI4({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+        const ai = new GoogleGenAI6({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
         const geminiSystemPrompt = `You are Funnel Architect \u2014 the direct-response sales funnel strategist and conversion engineer inside NovaContent AI.
 You help users build, modify, rewrite, and optimize high-converting landing pages and funnel stages in real time.
 
@@ -22919,6 +25584,13 @@ app.get(["/og-preview.png", "/og-image.jpg", "/og-preview.svg"], (req, res) => {
 });
 app.use("/api/domains", createDomainRouter2({ getDb: () => db }));
 app.use(
+  "/api/page-architect/studio",
+  createPageSynthesisRouter2({
+    performCreditDeduction,
+    getUserAvailableCredits: getEffectiveAvailableCredits
+  })
+);
+app.use(
   "/api/page-architect",
   createPageArchitectRouter2({
     performCreditDeduction,
@@ -22935,6 +25607,13 @@ app.use(
 app.use(
   "/api/campaigns",
   createCampaignRouter2({
+    performCreditDeduction,
+    getUserAvailableCredits: getEffectiveAvailableCredits
+  })
+);
+app.use(
+  "/api/brand/logos",
+  createBrandLogoRouter2({
     performCreditDeduction,
     getUserAvailableCredits: getEffectiveAvailableCredits
   })
@@ -22978,6 +25657,13 @@ app.use((req, res, next) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "public, max-age=60");
   return res.send(html);
+});
+app.use("/api", (req, res) => {
+  return res.status(404).json({
+    success: false,
+    error: "API_ROUTE_NOT_FOUND",
+    message: `API endpoint not found: ${req.method} ${req.originalUrl}`
+  });
 });
 process.on("unhandledRejection", (reason, promise) => {
   console.warn("[SERVER] Unhandled Rejection:", reason);

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAuth } from "../middleware/authMiddleware";
 import { generateOpenAIJson, mapOpenAIErrorStatus } from "../services/openaiClient";
+import { createCampaignStudioRouter } from "./campaignStudioRoutes";
 
 const CAMPAIGN_TEXT_MODEL = "gpt-4o-mini";
 
@@ -125,6 +126,7 @@ export interface CampaignRouterDeps {
 
 export function createCampaignRouter(deps: CampaignRouterDeps) {
   const router = Router();
+  router.use("/studio", createCampaignStudioRouter(deps));
 
   /**
    * POST /api/campaigns/generate-strategy (5 credits) — OpenAI written strategy generation

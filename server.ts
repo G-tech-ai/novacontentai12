@@ -50,8 +50,10 @@ const { createWebinarRouter } = await import("./server/routes/webinarRoutes");
 const { createAuthVerificationRouter } = await import("./server/routes/authVerificationRoutes");
 const { createDomainRouter } = await import("./server/routes/domainRoutes");
 const { createPageArchitectRouter } = await import("./server/routes/pageArchitectRoutes");
+const { createPageSynthesisRouter } = await import("./server/routes/pageSynthesisRoutes");
 const { createAdCreativeRouter } = await import("./server/routes/adCreativeRoutes");
 const { createCampaignRouter } = await import("./server/routes/campaignRoutes");
+const { createBrandLogoRouter } = await import("./server/routes/brandLogoRoutes");
 const { resolvePublishedSiteByHost, resolvePublishedSiteBySlug, renderPublishedSitePageHtml } = await import("./server/domainService");
 const { logCredentialStatus, maskLicenseKey } = await import("./server/appsumoSecretManager");
 const { applyAppSumoGrant, deductFromLedger, reconcileAppSumoMonthlyReset, computeCalendarMonthlyCycle, getUserLedgerSummary } = await import("./server/appsumoLedgerService");
@@ -4280,6 +4282,13 @@ app.get("/api/health",(req,res)=>{res.json({status:"ok",environment:process.env.
   </url>
 </urlset>`)}});app.get(["/og-preview.png","/og-image.jpg","/og-preview.svg"],(req,res)=>{const svgPath=path.join(process.cwd(),"public","og-preview.svg");if(fs.existsSync(svgPath)){res.setHeader("Content-Type","image/svg+xml");res.setHeader("Cache-Control","public, max-age=86400");res.sendFile(svgPath)}else{res.type("text/plain").send("NovaContentAI OpenGraph Preview")}});app.use("/api/domains", createDomainRouter({ getDb: () => db }));
 app.use(
+  "/api/page-architect/studio",
+  createPageSynthesisRouter({
+    performCreditDeduction,
+    getUserAvailableCredits: getEffectiveAvailableCredits
+  })
+);
+app.use(
   "/api/page-architect",
   createPageArchitectRouter({
     performCreditDeduction,
@@ -4296,6 +4305,13 @@ app.use(
 app.use(
   "/api/campaigns",
   createCampaignRouter({
+    performCreditDeduction,
+    getUserAvailableCredits: getEffectiveAvailableCredits
+  })
+);
+app.use(
+  "/api/brand/logos",
+  createBrandLogoRouter({
     performCreditDeduction,
     getUserAvailableCredits: getEffectiveAvailableCredits
   })
@@ -4357,6 +4373,14 @@ app.use((req, res, next) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "public, max-age=60");
   return res.send(html);
+});
+
+app.use("/api", (req, res) => {
+  return res.status(404).json({
+    success: false,
+    error: "API_ROUTE_NOT_FOUND",
+    message: `API endpoint not found: ${req.method} ${req.originalUrl}`
+  });
 });
 
 process.on("unhandledRejection", (reason, promise) => { console.warn("[SERVER] Unhandled Rejection:", reason); });

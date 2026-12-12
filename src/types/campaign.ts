@@ -1,3 +1,5 @@
+import type { AdStyleType } from '../services/adCreativeService';
+
 export type CampaignObjective =
   | 'lead_generation'
   | 'product_sales'
@@ -220,12 +222,7 @@ export interface ProductionCreative {
   id: string;
   briefId: string;
   aspectRatio: '1:1' | '9:16' | '1.91:1' | '16:9' | '4:5' | '2:3';
-  styleType?:
-    | 'full_bleed'
-    | 'split_editorial'
-    | 'minimal_authority'
-    | 'metric_proof_card'
-    | 'testimonial_spotlight';
+  styleType?: AdStyleType;
   eyebrow?: string;
   title: string;
   badge: string;
@@ -257,6 +254,260 @@ export interface CampaignDestinationConfig {
   publishedUrl?: string;
 }
 
+export type AdPlatformId = 'facebook' | 'instagram' | 'x';
+
+export type AdStudioObjectiveId =
+  | 'brand_awareness'
+  | 'reach'
+  | 'website_traffic'
+  | 'engagement'
+  | 'lead_generation'
+  | 'sales_conversions'
+  | 'app_promotion'
+  | 'product_service_launch';
+
+export type CampaignStudioStatus =
+  | 'draft'
+  | 'generating'
+  | 'ready_for_review'
+  | 'ready_for_launch'
+  | 'completed'
+  | 'archived';
+
+export type AdCopyAngleId =
+  | 'problem_solution'
+  | 'benefit_driven'
+  | 'emotional_appeal'
+  | 'social_proof'
+  | 'promotional_offer'
+  | 'product_focused'
+  | 'storytelling';
+
+export interface CampaignBusinessInfo {
+  businessName: string;
+  industry: string;
+  productService: string;
+  offerValueProp: string;
+  campaignAngle: string;
+  targetAudienceSummary: string;
+  targetGeography: string;
+  websiteUrl: string;
+  primaryCta: string;
+  promoCodeOrOffer: string;
+  brandTone: string;
+  brandColors: {
+    primary: string;
+    secondary: string;
+    accent?: string;
+  };
+  brandLogoUrl?: string;
+  additionalNotes: string;
+}
+
+export interface CampaignAiStrategy10 {
+  recommendedApproach: string;
+  objectiveExplanation: string;
+  recommendedPlatformsAndPlacements: string;
+  funnelAndMessagingDirection: string;
+  targetAudienceStrategy: string;
+  creativeStrategy: string;
+  adCopyStrategy: string;
+  budgetAndTestingStrategy: string;
+  optimizationAndLaunchTips: string;
+  recommendedKeyMetrics: string[];
+  beginnerNotes?: string;
+  generatedAt?: string;
+}
+
+export interface CampaignAudienceTargeting {
+  mode: 'ai' | 'manual';
+  countries: string[];
+  statesOrRegions: string[];
+  citiesOrLocalAreas: string[];
+  ageMin: number;
+  ageMax: number;
+  gender: 'all' | 'female' | 'male' | 'not_restricted';
+  languages: string[];
+  interests: string[];
+  behaviors: string[];
+  retargetingSuggestions: string[];
+  platformAudienceTips: {
+    meta?: string;
+    x?: string;
+  };
+  specialAdCategory: 'none' | 'housing' | 'employment' | 'credit' | 'social_political';
+  policyComplianceNotes: string[];
+}
+
+export interface CampaignPlatformSplit {
+  platform: AdPlatformId;
+  percentage: number;
+  dailyEquivalent: number;
+  rationale: string;
+}
+
+export interface CampaignBudgetSchedule {
+  budgetType: 'daily' | 'lifetime';
+  amount: number;
+  currency: 'NGN' | 'USD' | 'GBP' | 'EUR' | 'CAD' | 'AUD';
+  startDate: string;
+  endDate: string;
+  durationDays: number;
+  platformAllocation: CampaignPlatformSplit[];
+  testingBudgetRecommendation: string;
+  recommendedPhases: {
+    phase: string;
+    days: string;
+    objective: string;
+  }[];
+  minimumSpendDisclaimer: string;
+}
+
+export interface PlatformAdCopyVariation {
+  id: string;
+  platform: AdPlatformId;
+  angle: AdCopyAngleId;
+  angleLabel: string;
+  headline: string;
+  primaryText: string;
+  linkDescription?: string;
+  cta: string;
+  hashtags: string[];
+  policyCheckNote?: string;
+  isFavorite?: boolean;
+  updatedAt?: string;
+}
+
+export interface VideoAdScript {
+  id: string;
+  platform: AdPlatformId;
+  title: string;
+  durationSeconds: number;
+  hook0to3s: string;
+  body3to15s: string;
+  offerCta15to30s: string;
+  visualShots: string[];
+  onScreenText: string[];
+  productionGuidance: string;
+}
+
+export interface CampaignAdCreativeItem {
+  id: string;
+  platform: AdPlatformId;
+  placement: string;
+  aspectRatio: '1:1' | '4:5' | '9:16' | '1.91:1' | '16:9';
+  styleType: AdStyleType;
+  title: string;
+  eyebrow: string;
+  badge: string;
+  headline: string;
+  subheadline: string;
+  ctaText: string;
+  bgImage: string;
+  scrimDarkness: number;
+  includeBrandLogo: boolean;
+  customUploaded?: boolean;
+  aiGeneratedImage?: boolean;
+  palette: {
+    primary: string;
+    accent: string;
+    bg: string;
+    text: string;
+  };
+  notes?: string;
+  createdAt: string;
+}
+
+export interface CampaignQualityAudit {
+  readinessScore: number;
+  readinessLabel: string;
+  strengths: string[];
+  warnings: string[];
+  policyComplianceFlags: string[];
+  improvementActions: {
+    section: string;
+    recommendation: string;
+  }[];
+  auditedAt: string;
+}
+
+export interface LaunchGuideStep {
+  stepNumber: number;
+  title: string;
+  level: 'Campaign' | 'Ad Set / Ad Group' | 'Ad / Creative' | 'Pre-Launch';
+  instructions: string[];
+  fieldValues?: { label: string; value: string }[];
+}
+
+export interface ManualLaunchGuide {
+  generatedAt: string;
+  overviewNote: string;
+  metaAdsManagerSteps: LaunchGuideStep[];
+  xAdsManagerSteps: LaunchGuideStep[];
+  preLaunchChecklist: string[];
+}
+
+export interface CampaignStudioData {
+  platforms: AdPlatformId[];
+  adObjective: AdStudioObjectiveId;
+  businessInfo: CampaignBusinessInfo;
+  aiStrategy: CampaignAiStrategy10;
+  targeting: CampaignAudienceTargeting;
+  budget: CampaignBudgetSchedule;
+  adCopies: PlatformAdCopyVariation[];
+  videoScripts: VideoAdScript[];
+  adCreatives: CampaignAdCreativeItem[];
+  audit?: CampaignQualityAudit;
+  launchGuide?: ManualLaunchGuide;
+  lastAutosavedAt?: string;
+}
+
+export interface CampaignTemplateDefinition {
+  id: string;
+  userId?: string;
+  name: string;
+  category: string;
+  description: string;
+  objective: AdStudioObjectiveId;
+  recommendedPlatforms: AdPlatformId[];
+  defaultAngle: string;
+  defaultDurationDays: number;
+  audienceHints: string[];
+  copyAngles: AdCopyAngleId[];
+  creativeTip: string;
+  isCustom?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CampaignCalendarEntry {
+  id: string;
+  userId: string;
+  campaignId?: string;
+  campaignName?: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+  entryType: 'campaign_run' | 'prep_task' | 'creative_deadline' | 'launch_milestone';
+  platforms: AdPlatformId[];
+  completed: boolean;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CampaignAssistantMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  suggestedPatch?: {
+    section: 'businessInfo' | 'aiStrategy' | 'targeting' | 'budget' | 'adCopy';
+    summary: string;
+    updates: Record<string, any>;
+  };
+}
+
 export interface Campaign {
   id: string;
   userId: string;
@@ -269,8 +520,24 @@ export interface Campaign {
   subdomainSlug?: string;
   customDomain?: string;
   utmSlug?: string;
-  currentStage: number; // 1 to 8
-  status: 'draft' | 'in_progress' | 'ready' | 'active' | 'paused' | 'archived';
+  currentStage: number; // 1 to 10 (1..8 legacy pipeline, 1..10 wizard)
+  status:
+    | 'draft'
+    | 'in_progress'
+    | 'ready'
+    | 'active'
+    | 'paused'
+    | 'archived'
+    | 'generating'
+    | 'ready_for_review'
+    | 'ready_for_launch'
+    | 'completed';
+  studioStatus?: CampaignStudioStatus;
+  wizardStep?: number;
+  platforms?: AdPlatformId[];
+  templateId?: string;
+  startDate?: string;
+  endDate?: string;
   completedStages: number[];
   brief: CampaignBrief;
   strategy: CampaignStrategy;
@@ -278,6 +545,7 @@ export interface Campaign {
   creativeBriefs: VisualCreativeBrief[];
   creatives: ProductionCreative[];
   destinationConfig?: CampaignDestinationConfig;
+  studioData?: CampaignStudioData;
   createdAt: string;
   updatedAt: string;
 }

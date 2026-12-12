@@ -492,8 +492,10 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'userId', 'projectId', 'name', 'objective', 'funnelFramework', 'funnelId',
           'publishedSiteId', 'subdomainSlug', 'customDomain', 'utmSlug', 'currentStage',
-          'completedStages', 'status', 'brief', 'strategy', 'copySuite', 'creativeBriefs',
-          'creatives', 'destinationConfig', 'createdAt', 'updatedAt'
+          'completedStages', 'status', 'studioStatus', 'wizardStep', 'platforms',
+          'templateId', 'startDate', 'endDate', 'brief', 'strategy', 'copySuite',
+          'creativeBriefs', 'creatives', 'destinationConfig', 'studioData',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.userId) &&
@@ -507,15 +509,132 @@ service cloud.firestore {
         isOptionalString(data, 'subdomainSlug', 64) &&
         isOptionalString(data, 'customDomain', 253) &&
         isOptionalString(data, 'utmSlug', 128) &&
-        data.currentStage is number && data.currentStage >= 1 && data.currentStage <= 8 &&
-        (!('completedStages' in data) || (data.completedStages is list && data.completedStages.size() <= 12)) &&
-        data.status in ['draft', 'in_progress', 'ready', 'active', 'paused', 'archived'] &&
+        data.currentStage is number && data.currentStage >= 1 && data.currentStage <= 10 &&
+        (!('completedStages' in data) || (data.completedStages is list && data.completedStages.size() <= 14)) &&
+        data.status in [
+          'draft', 'in_progress', 'ready', 'active', 'paused', 'archived',
+          'generating', 'ready_for_review', 'ready_for_launch', 'completed'
+        ] &&
+        (!('studioStatus' in data) || data.studioStatus in [
+          'draft', 'generating', 'ready_for_review', 'ready_for_launch', 'completed', 'archived'
+        ]) &&
+        (!('wizardStep' in data) || (data.wizardStep is number && data.wizardStep >= 1 && data.wizardStep <= 10)) &&
+        (!('platforms' in data) || (data.platforms is list && data.platforms.size() <= 5)) &&
+        isOptionalString(data, 'templateId', 128) &&
+        isOptionalString(data, 'startDate', 32) &&
+        isOptionalString(data, 'endDate', 32) &&
         data.brief is map &&
         (!('strategy' in data) || data.strategy is map) &&
         (!('copySuite' in data) || data.copySuite is map) &&
         (!('creativeBriefs' in data) || (data.creativeBriefs is list && data.creativeBriefs.size() <= 20)) &&
         (!('creatives' in data) || (data.creatives is list && data.creatives.size() <= 24)) &&
         (!('destinationConfig' in data) || data.destinationConfig is map) &&
+        (!('studioData' in data) || data.studioData is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCampaignStrategyRecord(data) {
+      return data.keys().hasAll(['id', 'userId', 'campaignId', 'strategy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'campaignId', 'platforms', 'objective', 'strategy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.campaignId) &&
+        (!('platforms' in data) || (data.platforms is list && data.platforms.size() <= 5)) &&
+        isOptionalString(data, 'objective', 80) &&
+        data.strategy is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCampaignAudienceRecord(data) {
+      return data.keys().hasAll(['id', 'userId', 'campaignId', 'mode', 'targeting', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'campaignId', 'mode', 'targeting', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.campaignId) &&
+        data.mode in ['ai', 'manual'] &&
+        data.targeting is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCampaignAdCopyRecord(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'campaignId', 'platform', 'angle', 'headline', 'primaryText', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'campaignId', 'platform', 'angle', 'headline', 'primaryText',
+          'cta', 'isFavorite', 'variation', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.campaignId) &&
+        data.platform in ['facebook', 'instagram', 'x'] &&
+        isNonEmptyString(data.angle, 80) &&
+        isNonEmptyString(data.headline, 300) &&
+        isNonEmptyString(data.primaryText, 3000) &&
+        isOptionalString(data, 'cta', 80) &&
+        (!('isFavorite' in data) || data.isFavorite is bool) &&
+        (!('variation' in data) || data.variation is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCampaignCreativeRecord(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'campaignId', 'platform', 'placement', 'creative', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'campaignId', 'platform', 'placement', 'aspectRatio', 'creative', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.campaignId) &&
+        data.platform in ['facebook', 'instagram', 'x'] &&
+        isNonEmptyString(data.placement, 120) &&
+        isOptionalString(data, 'aspectRatio', 24) &&
+        data.creative is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCampaignTemplateRecord(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'category', 'objective', 'template', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'name', 'category', 'objective', 'template', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isNonEmptyString(data.name, 160) &&
+        isNonEmptyString(data.category, 80) &&
+        isNonEmptyString(data.objective, 80) &&
+        data.template is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCampaignCalendarRecord(data) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'date', 'entryType', 'completed', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'campaignId', 'campaignName', 'title', 'date', 'endDate',
+          'entryType', 'platforms', 'completed', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isOptionalString(data, 'campaignId', 128) &&
+        isOptionalString(data, 'campaignName', 180) &&
+        isNonEmptyString(data.title, 200) &&
+        isNonEmptyString(data.date, 32) &&
+        isOptionalString(data, 'endDate', 32) &&
+        data.entryType in ['campaign_run', 'prep_task', 'creative_deadline', 'launch_milestone'] &&
+        (!('platforms' in data) || (data.platforms is list && data.platforms.size() <= 5)) &&
+        data.completed is bool &&
+        isOptionalString(data, 'notes', 1000) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -858,7 +977,11 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
       allow update: if isSignedIn() && isValidId(campaignId) && isValidCampaign(incoming()) &&
         existing().userId == request.auth.uid &&
-        (existing().status != 'archived' || isAdmin()) &&
+        (
+          existing().status != 'archived' ||
+          incoming().status in ['draft', 'in_progress', 'ready'] ||
+          isAdmin()
+        ) &&
         incoming().userId == existing().userId &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
@@ -866,10 +989,126 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'projectId', 'name', 'objective', 'funnelFramework', 'funnelId',
           'publishedSiteId', 'subdomainSlug', 'customDomain', 'utmSlug', 'currentStage',
-          'completedStages', 'status', 'brief', 'strategy', 'copySuite', 'creativeBriefs',
-          'creatives', 'destinationConfig', 'updatedAt'
+          'completedStages', 'status', 'studioStatus', 'wizardStep', 'platforms',
+          'templateId', 'startDate', 'endDate', 'brief', 'strategy', 'copySuite',
+          'creativeBriefs', 'creatives', 'destinationConfig', 'studioData', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isValidId(campaignId) && existing().userId == request.auth.uid;
+    }
+
+    match /campaign_strategies/{strategyId} {
+      allow get: if isSignedIn() && isValidId(strategyId) && (resource == null || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(strategyId) && isValidCampaignStrategyRecord(incoming()) &&
+        incoming().id == strategyId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(strategyId) && isValidCampaignStrategyRecord(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().id == existing().id &&
+        incoming().campaignId == existing().campaignId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['platforms', 'objective', 'strategy', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(strategyId) && existing().userId == request.auth.uid;
+    }
+
+    match /campaign_audiences/{audienceId} {
+      allow get: if isSignedIn() && isValidId(audienceId) && (resource == null || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(audienceId) && isValidCampaignAudienceRecord(incoming()) &&
+        incoming().id == audienceId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(audienceId) && isValidCampaignAudienceRecord(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().id == existing().id &&
+        incoming().campaignId == existing().campaignId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['mode', 'targeting', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(audienceId) && existing().userId == request.auth.uid;
+    }
+
+    match /campaign_ad_copies/{copyId} {
+      allow get: if isSignedIn() && isValidId(copyId) && (resource == null || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(copyId) && isValidCampaignAdCopyRecord(incoming()) &&
+        incoming().id == copyId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(copyId) && isValidCampaignAdCopyRecord(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().id == existing().id &&
+        incoming().campaignId == existing().campaignId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'platform', 'angle', 'headline', 'primaryText', 'cta', 'isFavorite', 'variation', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(copyId) && existing().userId == request.auth.uid;
+    }
+
+    match /campaign_creatives/{creativeId} {
+      allow get: if isSignedIn() && isValidId(creativeId) && (resource == null || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(creativeId) && isValidCampaignCreativeRecord(incoming()) &&
+        incoming().id == creativeId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(creativeId) && isValidCampaignCreativeRecord(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().id == existing().id &&
+        incoming().campaignId == existing().campaignId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'platform', 'placement', 'aspectRatio', 'creative', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(creativeId) && existing().userId == request.auth.uid;
+    }
+
+    match /campaign_templates/{templateId} {
+      allow get: if isSignedIn() && isValidId(templateId) && (resource == null || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(templateId) && isValidCampaignTemplateRecord(incoming()) &&
+        incoming().id == templateId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(templateId) && isValidCampaignTemplateRecord(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'objective', 'template', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(templateId) && existing().userId == request.auth.uid;
+    }
+
+    match /campaign_calendar/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && (resource == null || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(eventId) && isValidCampaignCalendarRecord(incoming()) &&
+        incoming().id == eventId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(eventId) && isValidCampaignCalendarRecord(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'campaignId', 'campaignName', 'title', 'date', 'endDate', 'entryType',
+          'platforms', 'completed', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
     }
 
     match /copywriting_items/{itemId} {

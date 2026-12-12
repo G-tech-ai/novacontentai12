@@ -35,6 +35,7 @@ import {
   Undo2,
   Unlock,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import { useBrandContext } from '../../contexts/BrandContext';
@@ -48,6 +49,7 @@ import {
   FunnelBlueprintPresetId,
   FunnelDestinationConfig,
   FunnelStep,
+  PageDesignStyleId,
   PaymentProviderMode,
   SectionData,
   SectionType,
@@ -70,6 +72,10 @@ import {
   savePageArchitectState,
 } from '../../services/pageCreativeDirectorService';
 import {
+  aiRefineInteractivePage,
+  aiSynthesizeInteractivePage,
+} from '../../services/launchpadPromptBuilder';
+import {
   PAGE_ARCHITECT_FUNNEL_TEMPLATES,
   PageArchitectFunnelTemplateMeta,
   buildTemplateFunnelBundle,
@@ -85,6 +91,7 @@ import { DomainDeploymentModal } from './DomainDeploymentModal';
 import { FunnelMapBoard } from './page-architect/FunnelMapBoard';
 import { CanvasSectionRenderer } from './page-architect/CanvasSectionRenderer';
 import { BlockInspectorPanel } from './page-architect/BlockInspectorPanel';
+import { PromptStudioWorkspace } from './page-architect/PromptStudioWorkspace';
 
 export type { ViewportMode, FunnelStep, SectionData, SectionType };
 
@@ -184,6 +191,9 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
   const [isRegeneratingBlock, setIsRegeneratingBlock] = useState(false);
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
   const [isChatSending, setIsChatSending] = useState(false);
+  const [studioMode, setStudioMode] = useState<'blocks' | 'prompt_studio'>('blocks');
+  const [isSynthesizingStudio, setIsSynthesizingStudio] = useState(false);
+  const [isRefiningStudio, setIsRefiningStudio] = useState(false);
 
   // Per-Page SEO, Pixels & Webhook Modal + Captured Leads Modal
   const [isSeoModalOpen, setIsSeoModalOpen] = useState(false);
@@ -545,8 +555,12 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
     toast.info('Funnel Map unlocked for structural editing.');
   };
 
-  // Generate or Open Page from Visual Funnel Map -> ALWAYS defaults to clean View Mode
-  const handleOpenOrGeneratePage = (pageId: string, forceViewMode = true) => {
+  // Generate or Open Page from Visual Funnel Map -> ALWAYS defaults to clean View Mode or Prompt Studio if previously built with AI Studio
+  const handleOpenOrGeneratePage = (
+    pageId: string,
+    forceViewMode = true,
+    preferredEngine?: 'blocks' | 'prompt_studio'
+  ) => {
     if (!mapApproved) {
       toast.info('Please approve the Funnel Map first to lock in your blueprint.');
       return;
@@ -572,9 +586,18 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
           p.id === pageId ? { ...p, generatedAt: new Date().toISOString() } : p
         )
       );
-      toast.success(`Initialized ${targetPage.name}. Click "AI Generate Page" to write custom Gemini copy.`);
+      if (!preferredEngine && targetPage.renderEngine !== 'prompt_studio') {
+        toast.success(`Initialized ${targetPage.name}. Click "AI Generate Page" or switch to Prompt Studio.`);
+      }
     }
 
+    const nextStudioMode: 'blocks' | 'prompt_studio' =
+      preferredEngine ||
+      (targetPage.renderEngine === 'prompt_studio' && targetPage.customHtml?.trim()
+        ? 'prompt_studio'
+        : 'blocks');
+
+    setStudioMode(nextStudioMode);
     setActivePageId(pageId);
     setSelectedHtmlPageId(pageId);
     setSelectedSectionId(sectionsToUse?.[0]?.id || '');
@@ -585,6 +608,132 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
     requestAnimationFrame(() => {
       canvasScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     });
+  };
+
+  const handleUpdatePageStudioMeta = (
+    pageId: string,
+    patch: Partial<Pick<FunnelStep, 'designStyleId' | 'customPrompt' | 'renderEngine'>>
+  ) => {
+    setFunnelPages((prev) =>
+      prev.map((p) => (p.id === pageId ? { ...p, ...patch } : p))
+    );
+  };
+
+  const handleSynthesizeStudioPage = async (params: {
+    pageId: string;
+    styleId: PageDesignStyleId;
+    masterPrompt: string;
+  }): Promise<boolean> => {
+    const targetPage = funnelPages.find((p) => p.id === params.pageId);
+    if (!targetPage) return false;
+    if (!ensureSignedInForAi()) return false;
+
+    const freshCtx = resolveCreativeDirectorContext(blueprint, profile, user?.email);
+    setIsSynthesizingStudio(true);
+    try {
+      const res = await aiSynthesizeInteractivePage({
+        masterPrompt: params.masterPrompt,
+        styleId: params.styleId,
+        context: freshCtx,
+        page: targetPage,
+        allPages: funnelPages,
+        destinationLinks,
+      });
+
+      pushHistorySnapshot();
+      const nowIso = new Date().toISOString();
+      setFunnelPages((prev) =>
+        prev.map((p) =>
+          p.id === params.pageId
+            ? {
+                ...p,
+                renderEngine: 'prompt_studio',
+                designStyleId: res.styleId,
+                customPrompt: params.masterPrompt,
+                customHtml: res.html,
+                seoTitle: res.seoTitle,
+                seoDescription: res.seoDescription,
+                studioSummary: res.designHighlights,
+                generatedAt: nowIso,
+                studioHistory: [
+                  ...(p.studioHistory || []),
+                  {
+                    instruction: `Synthesized interactive page (${res.styleId})`,
+                    timestamp: nowIso,
+                  },
+                ],
+              }
+            : p
+        )
+      );
+      if (res.remainingCredits !== undefined) {
+        syncCreditsBalance(res.remainingCredits);
+      }
+      setStudioMode('prompt_studio');
+      toast.success(`Interactive page crafted for ${targetPage.name}!`);
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Interactive page synthesis failed.');
+      return false;
+    } finally {
+      setIsSynthesizingStudio(false);
+    }
+  };
+
+  const handleRefineStudioPage = async (params: {
+    pageId: string;
+    styleId: PageDesignStyleId;
+    instruction: string;
+  }) => {
+    const targetPage = funnelPages.find((p) => p.id === params.pageId);
+    if (!targetPage || !targetPage.customHtml?.trim()) return;
+    if (!ensureSignedInForAi()) return;
+
+    const freshCtx = resolveCreativeDirectorContext(blueprint, profile, user?.email);
+    setIsRefiningStudio(true);
+    try {
+      const res = await aiRefineInteractivePage({
+        currentHtml: targetPage.customHtml,
+        instruction: params.instruction,
+        styleId: params.styleId,
+        context: freshCtx,
+        page: targetPage,
+        allPages: funnelPages,
+        destinationLinks,
+        history: targetPage.studioHistory,
+      });
+
+      pushHistorySnapshot();
+      const nowIso = new Date().toISOString();
+      setFunnelPages((prev) =>
+        prev.map((p) =>
+          p.id === params.pageId
+            ? {
+                ...p,
+                renderEngine: 'prompt_studio',
+                designStyleId: res.styleId,
+                customHtml: res.html,
+                seoTitle: res.seoTitle,
+                seoDescription: res.seoDescription,
+                studioSummary: res.designHighlights,
+                generatedAt: nowIso,
+                studioHistory: [
+                  ...(p.studioHistory || []),
+                  { instruction: params.instruction, timestamp: nowIso },
+                ],
+              }
+            : p
+        )
+      );
+      if (res.remainingCredits !== undefined) {
+        syncCreditsBalance(res.remainingCredits);
+      }
+      toast.success('Applied interactive refinement!');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Page refinement failed.');
+    } finally {
+      setIsRefiningStudio(false);
+    }
   };
 
   // Real Gemini AI Page Generation (replaces whole unlocked page with bespoke conversion copy + SEO metadata)
@@ -1053,7 +1202,7 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
     }
   };
 
-  // Export HTML helpers
+  // Export HTML helpers (respects Prompt Studio customHtml when active)
   const getSectionsForExport = (pageId: string) => {
     const existing = pageSectionsMap[pageId];
     if (existing && existing.length > 0) return existing;
@@ -1064,14 +1213,21 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
     ];
   };
 
-  const handleDownloadHtmlFile = (pageId: string) => {
-    const pageObj = funnelPages.find((p) => p.id === pageId) || funnelPages[0];
-    const html = generatePageHtml(
+  const getPageExportHtml = (pageObj: FunnelStep): string => {
+    if (pageObj.renderEngine === 'prompt_studio' && pageObj.customHtml?.trim()) {
+      return pageObj.customHtml;
+    }
+    return generatePageHtml(
       pageObj,
       getSectionsForExport(pageObj.id),
       brandTitle,
       funnelPages
     );
+  };
+
+  const handleDownloadHtmlFile = (pageId: string) => {
+    const pageObj = funnelPages.find((p) => p.id === pageId) || funnelPages[0];
+    const html = getPageExportHtml(pageObj);
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1084,7 +1240,7 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
 
   const handleDownloadAllPagesBundle = () => {
     funnelPages.forEach((p) => {
-      const html = generatePageHtml(p, getSectionsForExport(p.id), brandTitle, funnelPages);
+      const html = getPageExportHtml(p);
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1186,47 +1342,85 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
                 <span className="lg:hidden">Map</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleRegeneratePageWithAi(activePage.id, false)}
-                disabled={isGeneratingPageAi}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#E8E4DC] bg-white hover:bg-[#F2EFE9] disabled:opacity-50 text-xs font-semibold text-[#17191D] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                title="Generate custom page copy & SEO metadata with AI (5 Credits)"
-              >
-                {isGeneratingPageAi ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#17191D]" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5 text-[#FF9B35]" />
-                )}
-                <span>{isGeneratingPageAi ? 'Generating...' : 'AI Generate Page'}</span>
-              </button>
-
-              {canvasMode === 'view' ? (
+              {/* Prompt Studio (AI) vs Block Editor Switcher */}
+              <div className="hidden xl:flex items-center rounded-full border border-[#E8E4DC] bg-[#F8F7F4] p-0.5 text-xs shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setStudioMode('prompt_studio')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                    studioMode === 'prompt_studio'
+                      ? 'bg-[#17191D] text-white'
+                      : 'text-[#777A80] hover:text-[#17191D]'
+                  )}
+                >
+                  <Wand2 className="w-3.5 h-3.5 text-[#FF9B35]" />
+                  <span>Prompt Studio</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setCanvasMode('edit');
-                    if (!selectedSectionId && currentSections[0]) {
-                      setSelectedSectionId(currentSections[0].id);
+                    setStudioMode('blocks');
+                    if (activePage.renderEngine === 'prompt_studio') {
+                      handleUpdatePageStudioMeta(activePage.id, { renderEngine: 'blocks' });
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#17191D] hover:bg-[#262930] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                    studioMode === 'blocks'
+                      ? 'bg-[#17191D] text-white'
+                      : 'text-[#777A80] hover:text-[#17191D]'
+                  )}
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Edit</span>
+                  <span>Block Editor</span>
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCanvasMode('view');
-                    toast.success('Changes saved — viewing full vertical page.');
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#17191D] hover:bg-[#262930] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#FF9B35]" />
-                  <span>Done Editing / View Page</span>
-                </button>
+              </div>
+
+              {studioMode === 'blocks' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleRegeneratePageWithAi(activePage.id, false)}
+                    disabled={isGeneratingPageAi}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#E8E4DC] bg-white hover:bg-[#F2EFE9] disabled:opacity-50 text-xs font-semibold text-[#17191D] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    title="Generate custom page copy & SEO metadata with AI (5 Credits)"
+                  >
+                    {isGeneratingPageAi ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#17191D]" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-[#FF9B35]" />
+                    )}
+                    <span>{isGeneratingPageAi ? 'Generating...' : 'AI Generate Page'}</span>
+                  </button>
+
+                  {canvasMode === 'view' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCanvasMode('edit');
+                        if (!selectedSectionId && currentSections[0]) {
+                          setSelectedSectionId(currentSections[0].id);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#17191D] hover:bg-[#262930] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCanvasMode('view');
+                        toast.success('Changes saved — viewing full vertical page.');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#17191D] hover:bg-[#262930] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#FF9B35]" />
+                      <span>Done Editing / View Page</span>
+                    </button>
+                  )}
+                </>
               )}
             </>
           )}
@@ -1235,10 +1429,10 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
             type="button"
             onClick={() => setIsTemplatesModalOpen(true)}
             className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#E8E4DC] bg-white hover:bg-[#F2EFE9] text-xs font-semibold text-[#17191D] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title="Switch between 5 Webinar & Product Sales Funnel Templates"
+            title={`Switch between ${PAGE_ARCHITECT_FUNNEL_TEMPLATES.length} Conversion Funnel Templates`}
           >
             <LayoutTemplate className="w-3.5 h-3.5" />
-            <span>Templates (5)</span>
+            <span>Templates ({PAGE_ARCHITECT_FUNNEL_TEMPLATES.length})</span>
           </button>
 
           <button
@@ -1313,8 +1507,39 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
           onApproveMap={handleApproveMap}
           onUnlockMap={handleUnlockMap}
           onOpenOrGeneratePage={(id) => handleOpenOrGeneratePage(id, true)}
+          onOpenPromptStudio={(id) => handleOpenOrGeneratePage(id, true, 'prompt_studio')}
           onRegeneratePage={(id) => handleRegeneratePageWithAi(id, true)}
           onUpdateFunnelPages={(nextPages) => setFunnelPages(nextPages)}
+        />
+      ) : studioMode === 'prompt_studio' && activePage ? (
+        <PromptStudioWorkspace
+          activePage={activePage}
+          funnelPages={funnelPages}
+          context={directorContext}
+          destinationLinks={destinationLinks}
+          userEmail={user?.email}
+          viewport={viewport}
+          onChangeViewport={setViewport}
+          isSynthesizing={isSynthesizingStudio}
+          isRefining={isRefiningStudio}
+          canUndo={historyPast.length > 0}
+          onUndo={handleUndo}
+          onSyncLaunchpadContext={() => setContextVersion((v) => v + 1)}
+          onSynthesizePage={handleSynthesizeStudioPage}
+          onRefinePage={handleRefineStudioPage}
+          onUpdatePageStudioMeta={handleUpdatePageStudioMeta}
+          onSwitchToBlocksMode={() => {
+            setStudioMode('blocks');
+            if (activePage.renderEngine === 'prompt_studio') {
+              handleUpdatePageStudioMeta(activePage.id, { renderEngine: 'blocks' });
+            }
+          }}
+          onOpenHtmlModal={() => setIsHtmlModalOpen(true)}
+          onNavigateToPage={(id) => handleOpenOrGeneratePage(id, true, 'prompt_studio')}
+          livePreviewPath={livePreviewPath}
+          subdomainSlug={subdomainSlug}
+          customDomain={customDomain}
+          isCustomDomainVerified={isCustomDomainVerified}
         />
       ) : (
         <div className="flex-1 min-h-0 flex overflow-hidden bg-[#F8F7F4]">
@@ -1632,6 +1857,16 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
                     <span>Add Block</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => setStudioMode('prompt_studio')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[#FF9B35]/60 bg-[#FFF7ED] hover:bg-[#FFEDD5] text-xs font-bold text-[#17191D] cursor-pointer whitespace-nowrap"
+                  title="Open Lovable-Style AI Prompt Studio & 6 Design Archetypes"
+                >
+                  <Wand2 className="w-3.5 h-3.5 text-[#FF9B35]" />
+                  <span>Prompt Studio</span>
+                </button>
 
                 <button
                   type="button"
@@ -1953,48 +2188,70 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
 
           <div className="flex-1 min-h-0 overflow-y-auto p-6 sm:p-8 flex flex-col items-center bg-[#F8F7F4]">
             {previewViewMode === 'single' ? (
-              <div
-                style={{
-                  width:
-                    viewport === 'desktop'
-                      ? '100%'
-                      : viewport === 'tablet'
-                      ? '810px'
-                      : '390px',
-                  maxWidth: '1200px',
-                  backgroundColor: visibleSections[0]?.bgColor || '#06080F',
-                }}
-                className="shrink-0 rounded-2xl border border-slate-200 shadow-2xl overflow-x-hidden"
-              >
-                {visibleSections.map((sec, idx) => (
-                  <CanvasSectionRenderer
-                    key={sec.id}
-                    section={sec}
-                    index={idx}
-                    totalCount={visibleSections.length}
-                    context={directorContext}
-                    funnelPages={funnelPages}
-                    activePageId={activePageId}
-                    isEditMode={false}
-                    isSelected={false}
-                    isDraggingThis={false}
-                    dropIndicator={null}
-                    onSelectSection={() => {}}
-                    onUpdateSectionField={() => {}}
-                    onMoveSection={() => {}}
-                    onDragStartSection={() => {}}
-                    onDragOverSection={() => {}}
-                    onDropOnSection={() => {}}
-                    onDragEndSection={() => {}}
-                    onDuplicateSection={() => {}}
-                    onDeleteSection={() => {}}
-                    onAskNovaSection={() => {}}
-                    onNavigateToPage={(targetPageId) =>
-                      handleOpenOrGeneratePage(targetPageId, true)
-                    }
+              activePage?.renderEngine === 'prompt_studio' && activePage?.customHtml?.trim() ? (
+                <div
+                  style={{
+                    width:
+                      viewport === 'desktop'
+                        ? '100%'
+                        : viewport === 'tablet'
+                        ? '810px'
+                        : '390px',
+                    maxWidth: '1200px',
+                  }}
+                  className="shrink-0 flex-1 min-h-[720px] rounded-2xl border border-slate-200 shadow-2xl overflow-hidden bg-white"
+                >
+                  <iframe
+                    title={`${activePage.name} Fullscreen Preview`}
+                    srcDoc={activePage.customHtml}
+                    sandbox="allow-scripts allow-forms allow-popups"
+                    className="w-full h-full min-h-[720px] border-0"
                   />
-                ))}
-              </div>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    width:
+                      viewport === 'desktop'
+                        ? '100%'
+                        : viewport === 'tablet'
+                        ? '810px'
+                        : '390px',
+                    maxWidth: '1200px',
+                    backgroundColor: visibleSections[0]?.bgColor || '#06080F',
+                  }}
+                  className="shrink-0 rounded-2xl border border-slate-200 shadow-2xl overflow-x-hidden"
+                >
+                  {visibleSections.map((sec, idx) => (
+                    <CanvasSectionRenderer
+                      key={sec.id}
+                      section={sec}
+                      index={idx}
+                      totalCount={visibleSections.length}
+                      context={directorContext}
+                      funnelPages={funnelPages}
+                      activePageId={activePageId}
+                      isEditMode={false}
+                      isSelected={false}
+                      isDraggingThis={false}
+                      dropIndicator={null}
+                      onSelectSection={() => {}}
+                      onUpdateSectionField={() => {}}
+                      onMoveSection={() => {}}
+                      onDragStartSection={() => {}}
+                      onDragOverSection={() => {}}
+                      onDropOnSection={() => {}}
+                      onDragEndSection={() => {}}
+                      onDuplicateSection={() => {}}
+                      onDeleteSection={() => {}}
+                      onAskNovaSection={() => {}}
+                      onNavigateToPage={(targetPageId) =>
+                        handleOpenOrGeneratePage(targetPageId, true)
+                      }
+                    />
+                  ))}
+                </div>
+              )
             ) : (
               <div className="w-full max-w-6xl space-y-6">
                 <div className="text-center space-y-1">
@@ -2104,12 +2361,7 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
                     const p =
                       funnelPages.find((page) => page.id === selectedHtmlPageId) ||
                       funnelPages[0];
-                    const html = generatePageHtml(
-                      p,
-                      getSectionsForExport(p.id),
-                      brandTitle,
-                      funnelPages
-                    );
+                    const html = getPageExportHtml(p);
                     navigator.clipboard.writeText(html);
                     toast.success('HTML code copied to clipboard');
                   }}
@@ -2139,11 +2391,8 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
 
             <div className="flex-1 min-h-0 overflow-auto p-4 bg-[#17191D] font-mono text-[11px] text-emerald-400 leading-relaxed">
               <pre className="whitespace-pre">
-                {generatePageHtml(
-                  funnelPages.find((p) => p.id === selectedHtmlPageId) || funnelPages[0],
-                  getSectionsForExport(selectedHtmlPageId),
-                  brandTitle,
-                  funnelPages
+                {getPageExportHtml(
+                  funnelPages.find((p) => p.id === selectedHtmlPageId) || funnelPages[0]
                 )}
               </pre>
             </div>
@@ -2490,10 +2739,10 @@ export const PageArchitectView: React.FC<{ isDark?: boolean }> = () => {
                 <LayoutTemplate className="w-5 h-5 text-[#FF9B35]" />
                 <div>
                   <h3 className="font-bold text-sm text-[#17191D]">
-                    Webinar &amp; Product Sales Funnel Templates
+                    Funnel Templates Gallery ({PAGE_ARCHITECT_FUNNEL_TEMPLATES.length} Conversion Architectures)
                   </h3>
                   <p className="text-[11px] text-[#777A80]">
-                    Select any 4-page architecture with pre-wired registration, confirmation, replay, or offer checkout flows
+                    Select any multi-page architecture with pre-wired registration, diagnostic audit, tripwire, challenge, replay, or offer checkout flows
                   </p>
                 </div>
               </div>

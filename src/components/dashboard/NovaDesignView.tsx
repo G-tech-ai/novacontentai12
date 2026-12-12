@@ -19,6 +19,7 @@ import {
   ExternalLink,
   Link2,
   Sliders,
+  PenTool,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { toPng, toBlob } from 'html-to-image';
@@ -49,6 +50,16 @@ import {
   saveCreativeSessionToProject,
 } from '../../services/adCreativeService';
 import { AdCanvasCard } from './ad-creatives/AdCanvasCard';
+import { CanvasFormatModal } from './ad-creatives/CanvasFormatModal';
+import { CanvasDesignEditor, CanvasLibraryImage } from './ad-creatives/CanvasDesignEditor';
+import {
+  conceptToCanvasDocument,
+  createBlankCanvasDocument,
+  deleteCanvasDesignFromProject,
+  loadSavedCanvasDesigns,
+  saveCanvasDesignToProject,
+} from '../../services/canvasEditorService';
+import { CanvasDocument, CanvasFormatPreset } from '../../types/canvasEditor';
 
 const PLACEMENT_OPTIONS: Array<{
   id: string;
@@ -131,12 +142,19 @@ export const NovaDesignView: React.FC<{ isDark?: boolean }> = ({ isDark = false 
   );
   const [customImageUrlInput, setCustomImageUrlInput] = useState('');
 
+  const [showScratchFormatModal, setShowScratchFormatModal] = useState(false);
+  const [canvasEditorDoc, setCanvasEditorDoc] = useState<CanvasDocument | null>(null);
+  const [savedCanvasDesigns, setSavedCanvasDesigns] = useState<CanvasDocument[]>(() =>
+    loadSavedCanvasDesigns(projectId)
+  );
+
   const canvasRef = useRef<HTMLDivElement>(null);
   const batchRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setSavedSessions(loadSavedCreativeSessions(projectId));
+    setSavedCanvasDesigns(loadSavedCanvasDesigns(projectId));
     let cancelled = false;
     resolveProjectPublishedUrl(projectId).then((url) => {
       if (!cancelled && url) setPublishedSiteUrl(url);
@@ -454,6 +472,51 @@ export const NovaDesignView: React.FC<{ isDark?: boolean }> = ({ isDark = false 
     activeConcept.id
   );
 
+  const availableCanvasImages = useMemo<CanvasLibraryImage[]>(() => {
+    const items: CanvasLibraryImage[] = [];
+    if (brandLogoUrl) {
+      items.push({ id: 'brand-logo', label: `${businessName} Logo`, url: brandLogoUrl, source: 'Brand Kit' });
+    }
+    if (directorCtx.brandAssets?.heroUrl) {
+      items.push({ id: 'brand-hero', label: 'Brand Hero Image', url: directorCtx.brandAssets.heroUrl, source: 'Brand Kit' });
+    }
+    (directorCtx.brandAssets?.gallery || []).forEach((g) => {
+      items.push({ id: `brand-${g.id}`, label: g.label, url: g.url, source: 'Brand Kit' });
+    });
+    concepts.forEach((c, idx) => {
+      if (c.bgImageUrl) {
+        items.push({ id: `concept-img-${c.id}`, label: `AI Concept ${idx + 1}`, url: c.bgImageUrl, source: 'AI Studio' });
+      }
+    });
+    return items;
+  }, [brandLogoUrl, businessName, concepts, directorCtx.brandAssets]);
+
+  const handleOpenScratchCanvas = (params: {
+    preset: CanvasFormatPreset;
+    customWidth?: number;
+    customHeight?: number;
+    name: string;
+  }) => {
+    const blankDoc = createBlankCanvasDocument(params);
+    setShowScratchFormatModal(false);
+    setCanvasEditorDoc(blankDoc);
+  };
+
+  const handleOpenConceptInCanvas = () => {
+    if (!activeConcept) return;
+    const loadedDoc = conceptToCanvasDocument(
+      activeConcept,
+      businessName,
+      selectedAssetTags.includes('brand_logo') ? brandLogoUrl : undefined
+    );
+    setCanvasEditorDoc(loadedDoc);
+  };
+
+  const handleSaveCanvasDocument = (nextDoc: CanvasDocument) => {
+    setSavedCanvasDesigns(saveCanvasDesignToProject(projectId, nextDoc));
+    setCanvasEditorDoc(nextDoc);
+  };
+
   // Unified NovaContentAI surface tokens aligned with isDark
   const shellBg = isDark ? 'bg-[#09090b] text-zinc-100' : 'bg-[#F8F7F4] text-[#17191D]';
   const surfaceBg = isDark ? 'bg-zinc-900' : 'bg-white';
@@ -463,6 +526,20 @@ export const NovaDesignView: React.FC<{ isDark?: boolean }> = ({ isDark = false 
   const primaryBtn = isDark
     ? 'bg-white hover:bg-zinc-200 text-[#17191D]'
     : 'bg-[#17191D] hover:bg-[#262930] text-white';
+
+  if (canvasEditorDoc) {
+    return (
+      <CanvasDesignEditor
+        initialDoc={canvasEditorDoc}
+        businessName={businessName}
+        brandAccentColor={directorCtx.colors.primary || '#FF9B35'}
+        availableImages={availableCanvasImages}
+        isDark={isDark}
+        onBack={() => setCanvasEditorDoc(null)}
+        onSaveDocument={handleSaveCanvasDocument}
+      />
+    );
+  }
 
   return (
     <div className={cn('h-full min-h-0 flex-1 flex flex-col overflow-hidden', shellBg)}>
@@ -522,6 +599,14 @@ export const NovaDesignView: React.FC<{ isDark?: boolean }> = ({ isDark = false 
 
         {/* Right Actions */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowScratchFormatModal(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-nc-gradient hover:opacity-95 text-white text-xs font-bold transition-opacity whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+          >
+            <PenTool className="w-3.5 h-3.5" />
+            <span>Start from Scratch</span>
+          </button>
           <button
             type="button"
             onClick={handleUndo}
@@ -589,6 +674,15 @@ export const NovaDesignView: React.FC<{ isDark?: boolean }> = ({ isDark = false 
             >
               <Plus className="w-3.5 h-3.5" />
               <span>New Creative Brief</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowScratchFormatModal(true)}
+              className="w-full py-2.5 px-4 rounded-full bg-nc-gradient hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-2 transition-opacity cursor-pointer whitespace-nowrap shadow-xs"
+            >
+              <PenTool className="w-3.5 h-3.5" />
+              <span>Start from Scratch</span>
             </button>
 
             <div className={cn('p-3 rounded-2xl border space-y-1.5', subtleBg, borderCol)}>
@@ -659,6 +753,59 @@ export const NovaDesignView: React.FC<{ isDark?: boolean }> = ({ isDark = false 
                 </div>
               ))
             )}
+
+            {/* Saved Custom Canvas Designs */}
+            <div className={cn('pt-3 mt-3 border-t space-y-2', borderCol)}>
+              <div className="flex items-center justify-between px-1">
+                <span className={cn('text-[10px] font-bold uppercase tracking-wider', mutedText)}>
+                  Canvas Designs ({savedCanvasDesigns.length})
+                </span>
+              </div>
+
+              {savedCanvasDesigns.length === 0 ? (
+                <div className={cn('p-3 rounded-2xl border text-[11px] leading-relaxed', subtleBg, borderCol, mutedText)}>
+                  Designs created from scratch or customized in Canvas Editor appear here.
+                </div>
+              ) : (
+                savedCanvasDesigns.map((design) => (
+                  <div
+                    key={design.id}
+                    onClick={() => setCanvasEditorDoc(design)}
+                    className={cn(
+                      'group p-3 rounded-2xl border transition-colors cursor-pointer space-y-1',
+                      subtleBg,
+                      borderCol,
+                      isDark ? 'hover:border-zinc-700' : 'hover:border-[#17191D]/30 hover:bg-[#F2EFE9]/50'
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-1.5">
+                      <span className="text-xs font-semibold line-clamp-1">{design.name}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSavedCanvasDesigns(deleteCanvasDesignFromProject(projectId, design.id));
+                          toast.info('Removed saved canvas design.');
+                        }}
+                        className={cn(
+                          'p-1 rounded-full opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer',
+                          isDark ? 'hover:bg-zinc-800 text-zinc-400' : 'hover:bg-[#E8E4DC] text-[#777A80]'
+                        )}
+                        aria-label="Delete saved canvas design"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <div className={cn('flex items-center justify-between text-[10px]', mutedText)}>
+                      <span className="font-mono tabular-nums">
+                        {design.width} × {design.height}
+                      </span>
+                      <span className="tabular-nums">{design.elements.length} layers</span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </aside>
 
@@ -782,7 +929,7 @@ export const NovaDesignView: React.FC<{ isDark?: boolean }> = ({ isDark = false 
 
                   <div className="space-y-2">
                     <label className={cn('text-[11px] font-semibold block', mutedText)}>
-                      Layout Template (5 High-Converting Frameworks)
+                      Layout Template ({DIRECTION_OPTIONS.length} High-Converting Frameworks)
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       {DIRECTION_OPTIONS.map((dir) => (
@@ -1137,16 +1284,27 @@ export const NovaDesignView: React.FC<{ isDark?: boolean }> = ({ isDark = false 
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  onClick={handleOpenConceptInCanvas}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-nc-gradient hover:opacity-95 text-white text-xs font-bold cursor-pointer whitespace-nowrap transition-opacity shadow-xs"
+                  title="Open this design in the full Canvas Design Editor"
+                >
+                  <PenTool className="w-3.5 h-3.5" />
+                  <span>Customize</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setShowCustomizerModal(true)}
                   className={cn(
-                    'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer whitespace-nowrap transition-colors',
+                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer whitespace-nowrap transition-colors',
                     subtleBg,
                     borderCol,
                     isDark ? 'hover:bg-zinc-800' : 'hover:bg-[#F2EFE9]'
                   )}
+                  title="Quick photo & text swap"
                 >
                   <Edit3 className="w-3.5 h-3.5 text-[#FF9B35]" />
-                  <span>Customize</span>
+                  <span className="hidden xl:inline">Quick Edit</span>
                 </button>
 
                 <button
@@ -1688,6 +1846,14 @@ export const NovaDesignView: React.FC<{ isDark?: boolean }> = ({ isDark = false 
           </div>
         </div>
       )}
+
+      {/* START FROM SCRATCH FORMAT SELECTION MODAL */}
+      <CanvasFormatModal
+        isOpen={showScratchFormatModal}
+        isDark={isDark}
+        onClose={() => setShowScratchFormatModal(false)}
+        onCreateCanvas={handleOpenScratchCanvas}
+      />
     </div>
   );
 };
