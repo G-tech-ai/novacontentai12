@@ -140,7 +140,7 @@ export function createLeadDiscoveryRouter(deps: LeadDiscoveryRouterDeps) {
       }
 
       console.error("[LEAD DISCOVERY] Route error:", error?.message || error);
-      return res.status(502).json({
+      return res.status(500).json({
         success: false,
         error: "LEAD_DISCOVERY_UNAVAILABLE",
         message: error?.message || "Live lead discovery could not complete right now. No credits were deducted.",

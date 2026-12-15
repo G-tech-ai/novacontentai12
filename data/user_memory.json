@@ -152,5 +152,11 @@
     "redeemedCodes": [],
     "plan": "Starter Free (300 Credits)",
     "isPro": true
+  },
+  "test_verify": {
+    "credits": 300,
+    "redeemedCodes": [],
+    "plan": "Starter Free (300 Credits)",
+    "isPro": true
   }
 }

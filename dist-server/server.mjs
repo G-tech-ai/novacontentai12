@@ -15074,7 +15074,7 @@ var init_brandLogoRoutes = __esm({
 });
 
 // server/services/leadDiscoveryService.ts
-import { GoogleGenAI as GoogleGenAI5 } from "@google/genai";
+import { GoogleGenAI as GoogleGenAI5, ThinkingLevel as ThinkingLevel2 } from "@google/genai";
 function decodeHtmlEntities(input) {
   return input.replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&nbsp;/gi, " ").replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code))).replace(/\s+/g, " ").trim();
 }
@@ -15202,7 +15202,7 @@ function sanitizeSocialUrl(raw, platform) {
     const u = new URL(s);
     const host = u.hostname.toLowerCase();
     const full = u.toString();
-    if (/sharer|sharearticle|intent\/tweet|plugins\/|\/tr\?|\/tr\/|pixel|dialog\/|embed/i.test(full)) {
+    if (/sharer|sharearticle|intent\/tweet|plugins\/|\/tr\?|\/tr\/|pixel|dialog\/|embed|\/2008\/fbml/i.test(full)) {
       return "";
     }
     if (platform === "linkedin" && !host.includes("linkedin.com")) return "";
@@ -15365,7 +15365,7 @@ function extractContactsFromHtml(html, baseUrl) {
   }
   return result;
 }
-async function fetchHtmlQuick(url, timeoutMs = 4500) {
+async function fetchHtmlQuick(url, timeoutMs = 3200) {
   try {
     const res = await fetch(url, {
       headers: {
@@ -15389,10 +15389,10 @@ async function fetchHtmlQuick(url, timeoutMs = 4500) {
 async function enrichFromLiveWebsite(websiteUrl, includeSubpages = true) {
   const cleanSite = sanitizeWebsiteUrl(websiteUrl);
   if (!cleanSite) return null;
-  const homeHtml = await fetchHtmlQuick(cleanSite, 4500);
+  const homeHtml = await fetchHtmlQuick(cleanSite, 3200);
   if (!homeHtml) return null;
   const combined = extractContactsFromHtml(homeHtml, cleanSite);
-  if (includeSubpages && (combined.people.length === 0 || combined.emails.length === 0)) {
+  if (includeSubpages && (combined.people.length === 0 || combined.emails.length === 0 || !combined.linkedin.includes("/in/"))) {
     const candidateHrefs = [...homeHtml.matchAll(/href=["']([^"'#]+)["']/gi)].map((m) => m[1]).filter((href) => /about|team|our-team|leadership|founders|doctors|providers|staff|contact/i.test(href) && !/\.(pdf|jpg|png|css|js)$/i.test(href));
     const uniqueSubUrls = [];
     const seen = /* @__PURE__ */ new Set([cleanSite]);
@@ -15411,7 +15411,7 @@ async function enrichFromLiveWebsite(websiteUrl, includeSubpages = true) {
       if (uniqueSubUrls.length >= 2) break;
     }
     if (uniqueSubUrls.length > 0) {
-      const subHtmls = await Promise.all(uniqueSubUrls.map((u) => fetchHtmlQuick(u, 3800)));
+      const subHtmls = await Promise.all(uniqueSubUrls.map((u) => fetchHtmlQuick(u, 2600)));
       for (const sh of subHtmls) {
         if (!sh) continue;
         const subContacts = extractContactsFromHtml(sh, cleanSite);
@@ -15421,7 +15421,11 @@ async function enrichFromLiveWebsite(websiteUrl, includeSubpages = true) {
         for (const p of subContacts.phones) {
           if (!combined.phones.includes(p)) combined.phones.push(p);
         }
-        if (!combined.linkedin && subContacts.linkedin) combined.linkedin = subContacts.linkedin;
+        if ((!combined.linkedin || !combined.linkedin.includes("/in/")) && subContacts.linkedin) {
+          if (subContacts.linkedin.includes("/in/") || !combined.linkedin) {
+            combined.linkedin = subContacts.linkedin;
+          }
+        }
         if (!combined.instagram && subContacts.instagram) combined.instagram = subContacts.instagram;
         if (!combined.facebook && subContacts.facebook) combined.facebook = subContacts.facebook;
         if (!combined.twitter && subContacts.twitter) combined.twitter = subContacts.twitter;
@@ -15466,18 +15470,19 @@ async function discoverViaGeminiSearchGrounding(params) {
     apiKey,
     httpOptions: { headers: { "User-Agent": "aistudio-build" } }
   });
-  const channelFocus = params.platformFilter === "all" ? "LinkedIn profiles, official company About/Team pages, public business listings, and verified founder interviews" : `verified ${params.platformFilter} profiles and official business websites`;
+  const channelFocus = params.platformFilter === "linkedin" ? `real personal LinkedIn profiles (site:linkedin.com/in/) and company websites of decision makers` : params.platformFilter === "all" ? "personal LinkedIn profiles (linkedin.com/in/...), official company Contact/About/Team pages with public email addresses, and verified founder listings" : `verified ${params.platformFilter} profiles, LinkedIn /in/ profiles, and official business websites with public contact emails`;
   const offsetHint = params.page > 1 ? `Avoid top obvious giants already returned on page 1; focus on batch page ${params.page} independent companies and regional leaders.` : "";
-  const prompt = `Use live Google Search to find up to ${Math.min(20, params.limit)} REAL, verifiable human decision-makers (Founders, CEOs, Owners, Partners, Principals, Directors, or Practice Doctors) working in "${params.niche}" around "${params.location}".
+  const prompt = `Use live Google Search to find up to ${Math.min(20, params.limit)} REAL, living human decision-makers (Founders, CEOs, Owners, Partners, Principals, Directors, or Practice Doctors) working in "${params.niche}" in "${params.location}" (and surrounding metro area or state if fewer than ${Math.min(20, params.limit)} are found in the exact city).
 Target audience focus: ${params.targetAudience}.
 Search across ${channelFocus}.
 ${offsetHint}
 
-CRITICAL AUTHENTICITY RULES (STRICTLY ENFORCED):
+CRITICAL AUTHENTICITY & REACHABILITY RULES (STRICTLY ENFORCED):
 1. EVERY person ("contactName") MUST be a real living person actually found in the Google Search results you just retrieved. Never invent fake names or generic placeholders like "Decision Maker" or "Clinic Owner".
-2. EVERY "businessName" and "website" MUST match the real organization from the search results.
-3. ONLY include "email", "phone", "linkedin", "instagram", or "facebook" if you literally observed that exact email/phone/URL in the search results. If not explicitly observed, set that field to "". NEVER guess or construct placeholder emails like firstname@company.com or 555 phone numbers.
-4. Set "sourceUrl" to the public web URL returned by Google Search where this person and company appear.
+2. PRIORITIZE real people for whom Google Search results reveal a direct outreach channel: a publicly listed email address ("email") AND/OR their real personal LinkedIn profile URL ("https://www.linkedin.com/in/...").
+3. EVERY "businessName" and "website" MUST match the real organization from the search results.
+4. ONLY include "email", "phone", "linkedin", "instagram", or "facebook" if you literally observed that exact email/phone/URL in the search results. If not explicitly observed, set that field to "". NEVER guess or construct placeholder emails like firstname@company.com or 555 phone numbers.
+5. Set "sourceUrl" to the real public web URL returned by Google Search (never a video ID or made-up token).
 
 Return ONLY valid JSON matching:
 {
@@ -15487,9 +15492,9 @@ Return ONLY valid JSON matching:
       "role": "Exact Title (e.g. Founder & CEO)",
       "businessName": "Real Organization Name",
       "website": "https://realcompany.com",
-      "email": "",
+      "email": "real@email.com",
       "phone": "",
-      "linkedin": "https://www.linkedin.com/in/...",
+      "linkedin": "https://www.linkedin.com/in/real-person",
       "instagram": "",
       "facebook": "",
       "location": "City, State/Country",
@@ -15498,7 +15503,7 @@ Return ONLY valid JSON matching:
     }
   ]
 }`;
-  const modelsToTry = ["gemini-4-hydrogen", "gemini-4-neon", "gemini-3.1-flash-lite"];
+  const modelsToTry = ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-4-neon"];
   let rawText = "";
   let chunks = [];
   for (const model of modelsToTry) {
@@ -15507,6 +15512,7 @@ Return ONLY valid JSON matching:
         model,
         contents: prompt,
         config: {
+          thinkingConfig: { thinkingLevel: model === "gemini-3.5-flash-lite" ? ThinkingLevel2.MINIMAL : ThinkingLevel2.LOW },
           tools: [{ googleSearch: {} }]
         }
       });
@@ -15536,10 +15542,13 @@ Return ONLY valid JSON matching:
   if (rawItems.length === 0) {
     return { leads: [], groundingSources };
   }
-  const websitesToEnrich = rawItems.slice(0, 15).map((item) => sanitizeWebsiteUrl(item.website));
-  const enrichedSites = await mapWithConcurrency(websitesToEnrich, 5, async (site) => {
+  const websitesToEnrich = rawItems.slice(0, 20).map((item) => ({
+    site: sanitizeWebsiteUrl(item.website),
+    needsSubpages: !sanitizeEmail(item.email) || !sanitizeSocialUrl(item.linkedin, "linkedin").includes("/in/")
+  }));
+  const enrichedSites = await mapWithConcurrency(websitesToEnrich, 6, async ({ site, needsSubpages }) => {
     if (!site) return null;
-    return await enrichFromLiveWebsite(site, false);
+    return await enrichFromLiveWebsite(site, needsSubpages);
   });
   const leads = [];
   for (let i = 0; i < rawItems.length; i++) {
@@ -15552,17 +15561,29 @@ Return ONLY valid JSON matching:
     const enriched = enrichedSites[i];
     const verifiedEmail = sanitizeEmail(item.email) || enriched?.emails?.[0] || "";
     const verifiedPhone = sanitizePhone(item.phone) || enriched?.phones?.[0] || "";
-    const verifiedLi = sanitizeSocialUrl(item.linkedin, "linkedin") || enriched?.linkedin || "";
+    const rawItemLi = sanitizeSocialUrl(item.linkedin, "linkedin");
+    const enrichedLi = enriched?.linkedin || "";
+    const verifiedLi = rawItemLi.includes("/in/") ? rawItemLi : enrichedLi.includes("/in/") ? enrichedLi : rawItemLi || enrichedLi;
     const verifiedIg = sanitizeSocialUrl(item.instagram, "instagram") || enriched?.instagram || "";
     const verifiedFb = sanitizeSocialUrl(item.facebook, "facebook") || enriched?.facebook || "";
     const verifiedTw = sanitizeSocialUrl(item.twitter, "twitter") || enriched?.twitter || "";
+    if (!verifiedEmail && !verifiedLi) continue;
+    let siteHost = "";
+    try {
+      if (siteUrl) siteHost = new URL(siteUrl).hostname.replace(/^www\./, "");
+    } catch {
+    }
     const matchedChunk = groundingSources.find(
-      (g) => siteUrl && g.uri.includes(new URL(siteUrl).hostname.replace(/^www\./, "")) || g.title.toLowerCase().includes(name.toLowerCase()) || g.title.toLowerCase().includes(biz.toLowerCase())
+      (g) => siteHost && g.uri.includes(siteHost) || g.title.toLowerCase().includes(name.toLowerCase()) || g.title.toLowerCase().includes(biz.toLowerCase())
     );
-    const sourceUrl = sanitizeWebsiteUrl(item.sourceUrl) || matchedChunk?.uri || verifiedLi || siteUrl;
+    let cleanRawSource = sanitizeWebsiteUrl(item.sourceUrl);
+    if (cleanRawSource && /AUZIYQ/i.test(cleanRawSource) && !cleanRawSource.includes("vertexaisearch.cloud.google.com")) {
+      cleanRawSource = "";
+    }
+    const sourceUrl = cleanRawSource || matchedChunk?.uri || verifiedLi || siteUrl;
     if (!sourceUrl && !verifiedEmail && !verifiedLi) continue;
     const hasDirectContact = Boolean(verifiedEmail || verifiedPhone);
-    const score = Math.min(98, 84 + (verifiedEmail ? 6 : 0) + (verifiedPhone ? 3 : 0) + (verifiedLi ? 3 : 0) + (siteUrl ? 2 : 0));
+    const score = Math.min(99, 85 + (verifiedEmail ? 6 : 0) + (verifiedLi.includes("/in/") ? 4 : verifiedLi ? 2 : 0) + (verifiedPhone ? 2 : 0) + (siteUrl ? 2 : 0));
     leads.push({
       id: `lead_gs_${Date.now()}_${i + 1}`,
       businessName: biz,
@@ -15581,7 +15602,7 @@ Return ONLY valid JSON matching:
       fitScore: score,
       fitReason: decodeHtmlEntities(String(item.fitReason || `Real leader at ${biz} active in ${params.niche}.`)).slice(0, 220),
       platformFound: "Google Search",
-      sourceUrl: sourceUrl || siteUrl,
+      sourceUrl: sourceUrl || siteUrl || verifiedLi,
       verificationStatus: hasDirectContact ? "verified_contact" : "verified_profile",
       niche: params.niche,
       status: "uncontacted"
@@ -15644,6 +15665,7 @@ async function discoverViaBusinessRegistries(niche, location, limit = 10) {
       const email = sanitizeEmail(person.email) || verifiedEmail;
       const phone = sanitizePhone(person.phone) || verifiedPhone;
       const linkedin = person.linkedin || contacts?.linkedin || "";
+      if (!email && !linkedin) continue;
       const instagram = contacts?.instagram || "";
       const facebook = contacts?.facebook || "";
       const twitter = contacts?.twitter || "";
@@ -15707,10 +15729,16 @@ async function discoverViaCreatorAndFounderFeeds(niche, location, page = 1, limi
     } catch {
     }
   }
+  const nicheTokens = cleanNiche.toLowerCase().split(/\s+/).map((t) => t.replace(/[^a-z0-9]/g, "")).filter((t) => t.length >= 3);
   const candidates = items.map((item) => {
     const parsedArtist = cleanPersonCandidate(String(item.artistName || ""));
     return { item, parsedArtist };
-  }).filter(({ parsedArtist }) => isLikelyRealPersonName(parsedArtist.name));
+  }).filter(({ item, parsedArtist }) => {
+    if (!isLikelyRealPersonName(parsedArtist.name)) return false;
+    if (nicheTokens.length === 0) return true;
+    const haystack = `${item.collectionName || ""} ${item.primaryGenreName || ""}`.toLowerCase();
+    return nicheTokens.some((tok) => haystack.includes(tok));
+  });
   if (candidates.length === 0) return [];
   const enrichedList = await mapWithConcurrency(candidates.slice(0, Math.min(candidates.length, limit + 4)), 6, async ({ item, parsedArtist }) => {
     let rssEmail = "";
@@ -15744,6 +15772,7 @@ async function discoverViaCreatorAndFounderFeeds(niche, location, page = 1, limi
     const email = rssEmail || webContacts?.emails?.[0] || "";
     const phone = webContacts?.phones?.[0] || "";
     const linkedin = webContacts?.linkedin || "";
+    if (!email && !linkedin) continue;
     const instagram = webContacts?.instagram || "";
     const facebook = webContacts?.facebook || "";
     const twitter = webContacts?.twitter || "";
@@ -15826,9 +15855,13 @@ async function discoverViaGitHubFounders(niche, location, page = 1, limit = 10) 
     const { profile, name, blogSite, webContacts } = row;
     const company = String(profile.company || "").replace(/^@/, "").trim() || (blogSite ? new URL(blogSite).hostname.replace(/^www\./, "") : "");
     if (!company && !blogSite && !profile.bio) continue;
+    if (profile.type === "Organization") continue;
+    if (company && name.toLowerCase() === company.toLowerCase()) continue;
+    if (/^\s*(we are|official|welcome to)\b/i.test(String(profile.bio || ""))) continue;
     const email = sanitizeEmail(profile.email) || webContacts?.emails?.[0] || "";
     const phone = webContacts?.phones?.[0] || "";
     const linkedin = webContacts?.linkedin || "";
+    if (!email && !linkedin) continue;
     const instagram = webContacts?.instagram || "";
     const facebook = webContacts?.facebook || "";
     const twitter = profile.twitter_username ? `https://x.com/${profile.twitter_username}` : webContacts?.twitter || "";
@@ -15870,46 +15903,70 @@ async function discoverAuthenticLeads(rawParams) {
   let groundingSources = [];
   const allLeads = [];
   const seenContactKeys = /* @__PURE__ */ new Set();
+  const seenEmails = /* @__PURE__ */ new Set();
+  const seenLinkedins = /* @__PURE__ */ new Set();
   const pushUnique = (candidates) => {
     for (const l of candidates) {
+      if (!l.email && !l.socials?.linkedin) continue;
+      if (l.contactName.trim().toLowerCase() === l.businessName.trim().toLowerCase()) continue;
       const dedupeKey = `${l.contactName.toLowerCase()}::${l.businessName.toLowerCase()}`;
+      const normEmail = l.email ? l.email.toLowerCase().trim() : "";
+      const normLi = l.socials?.linkedin ? l.socials.linkedin.toLowerCase().replace(/\/+$/, "") : "";
       if (excludeSet.has(dedupeKey) || seenContactKeys.has(dedupeKey)) continue;
+      if (normEmail && seenEmails.has(normEmail)) continue;
+      if (normLi && seenLinkedins.has(normLi)) continue;
       seenContactKeys.add(dedupeKey);
+      if (normEmail) seenEmails.add(normEmail);
+      if (normLi) seenLinkedins.add(normLi);
       allLeads.push(l);
       if (allLeads.length >= limit) break;
     }
   };
-  const geminiResult = await discoverViaGeminiSearchGrounding({
-    niche,
-    location,
-    platformFilter,
-    targetAudience,
-    page,
-    limit
-  });
+  const [geminiResult, registryLeads, creatorLeads, githubLeads] = await Promise.all([
+    discoverViaGeminiSearchGrounding({
+      niche,
+      location,
+      platformFilter,
+      targetAudience,
+      page,
+      limit
+    }),
+    discoverViaBusinessRegistries(niche, location, limit),
+    discoverViaCreatorAndFounderFeeds(niche, location, page, limit),
+    discoverViaGitHubFounders(niche, location, page, Math.min(10, limit))
+  ]);
   if (geminiResult.leads.length > 0) {
     providersUsed.push("Google Search Grounding");
     groundingSources = geminiResult.groundingSources;
     pushUnique(geminiResult.leads);
   }
-  if (allLeads.length < limit) {
-    const remainingNeeded = limit - allLeads.length;
-    const [registryLeads, creatorLeads, githubLeads] = await Promise.all([
-      discoverViaBusinessRegistries(niche, location, remainingNeeded),
-      discoverViaCreatorAndFounderFeeds(niche, location, page, remainingNeeded),
-      discoverViaGitHubFounders(niche, location, page, Math.min(8, remainingNeeded))
-    ]);
-    if (registryLeads.length > 0) {
-      providersUsed.push("Business Registry & Website");
-      pushUnique(registryLeads);
-    }
-    if (allLeads.length < limit && creatorLeads.length > 0) {
-      providersUsed.push("Founder & Media Directory");
-      pushUnique(creatorLeads);
-    }
-    if (allLeads.length < limit && githubLeads.length > 0) {
-      providersUsed.push("GitHub Public Profiles");
-      pushUnique(githubLeads);
+  if (allLeads.length < limit && registryLeads.length > 0) {
+    providersUsed.push("Business Registry & Website");
+    pushUnique(registryLeads);
+  }
+  if (allLeads.length < limit && creatorLeads.length > 0) {
+    providersUsed.push("Founder & Media Directory");
+    pushUnique(creatorLeads);
+  }
+  if (allLeads.length < limit && githubLeads.length > 0) {
+    providersUsed.push("GitHub Public Profiles");
+    pushUnique(githubLeads);
+  }
+  if (allLeads.length < Math.min(4, limit) && location.toLowerCase() !== "united states" && location.toLowerCase() !== "global") {
+    const broadGemini = await discoverViaGeminiSearchGrounding({
+      niche,
+      location: "United States",
+      platformFilter,
+      targetAudience,
+      page: page + 1,
+      limit: limit - allLeads.length
+    });
+    if (broadGemini.leads.length > 0) {
+      if (!providersUsed.includes("Google Search Grounding")) {
+        providersUsed.push("Google Search Grounding");
+      }
+      groundingSources = [...groundingSources, ...broadGemini.groundingSources];
+      pushUnique(broadGemini.leads);
     }
   }
   let finalLeads = allLeads;
@@ -15923,9 +15980,14 @@ async function discoverAuthenticLeads(rawParams) {
     const matched = allLeads.filter((l) => Boolean(l.socials.facebook));
     if (matched.length > 0) finalLeads = matched;
   }
+  const targetLocToken = location.split(",")[0].trim().toLowerCase();
   finalLeads.sort((a, b) => {
-    const aScore = (a.email ? 20 : 0) + (a.phone ? 10 : 0) + (a.socials.linkedin ? 5 : 0) + a.fitScore;
-    const bScore = (b.email ? 20 : 0) + (b.phone ? 10 : 0) + (b.socials.linkedin ? 5 : 0) + b.fitScore;
+    const aPersonalLi = a.socials.linkedin.includes("/in/") ? 12 : a.socials.linkedin ? 6 : 0;
+    const bPersonalLi = b.socials.linkedin.includes("/in/") ? 12 : b.socials.linkedin ? 6 : 0;
+    const aLocBonus = targetLocToken && a.location.toLowerCase().includes(targetLocToken) ? 8 : 0;
+    const bLocBonus = targetLocToken && b.location.toLowerCase().includes(targetLocToken) ? 8 : 0;
+    const aScore = (a.email ? 20 : 0) + aPersonalLi + aLocBonus + (a.phone ? 4 : 0) + a.fitScore;
+    const bScore = (b.email ? 20 : 0) + bPersonalLi + bLocBonus + (b.phone ? 4 : 0) + b.fitScore;
     return bScore - aScore;
   });
   return {
@@ -16119,7 +16181,36 @@ var init_leadDiscoveryService = __esm({
       "miami",
       "meet",
       "patient",
-      "patients"
+      "patients",
+      "entertainment",
+      "music",
+      "records",
+      "publishing",
+      "broadcasting",
+      "productions",
+      "collective",
+      "holdings",
+      "management",
+      "international",
+      "enterprise",
+      "enterprises",
+      "investments",
+      "interactive",
+      "communications",
+      "networks",
+      "podcasts",
+      "magazine",
+      "journal",
+      "times",
+      "news",
+      "press",
+      "sony",
+      "warner",
+      "universal",
+      "disney",
+      "spotify",
+      "apple",
+      "google"
     ]);
     HONORIFICS = /* @__PURE__ */ new Set(["dr", "dr.", "mr", "mr.", "ms", "ms.", "mrs", "mrs.", "prof", "prof."]);
     CREDENTIAL_SUFFIXES = /* @__PURE__ */ new Set([
@@ -16253,7 +16344,7 @@ function createLeadDiscoveryRouter(deps) {
         });
       }
       console.error("[LEAD DISCOVERY] Route error:", error?.message || error);
-      return res.status(502).json({
+      return res.status(500).json({
         success: false,
         error: "LEAD_DISCOVERY_UNAVAILABLE",
         message: error?.message || "Live lead discovery could not complete right now. No credits were deducted."

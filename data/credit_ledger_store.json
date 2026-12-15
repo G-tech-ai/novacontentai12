@@ -543,10 +543,19 @@
         "metadata": {
           "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
         }
+      },
+      {
+        "grantId": "grant_dealmirror_reconcile_1797168785668",
+        "source": "dealmirror",
+        "initialAmount": 6,
+        "unspentAmount": 6,
+        "status": "active",
+        "grantedAt": "2026-12-13T13:33:05.668Z",
+        "updatedAt": "2026-12-13T13:33:05.668Z"
       }
     ],
-    "totalWalletBalance": 252,
-    "updatedAt": "2026-12-01T09:27:08.200Z"
+    "totalWalletBalance": 258,
+    "updatedAt": "2026-12-13T13:33:05.668Z"
   },
   "monthly_reset_test_1796118227705": {
     "userId": "monthly_reset_test_1796118227705",
@@ -1497,5 +1506,24 @@
     ],
     "totalWalletBalance": 15000,
     "updatedAt": "2026-12-03T08:23:38.951Z"
+  },
+  "test_verify": {
+    "userId": "test_verify",
+    "grants": [
+      {
+        "grantId": "grant_legacy_1797112978377",
+        "source": "legacy_dealmirror_preserved",
+        "initialAmount": 300,
+        "unspentAmount": 300,
+        "status": "active",
+        "grantedAt": "2026-12-12T22:02:58.377Z",
+        "updatedAt": "2026-12-12T22:02:58.377Z",
+        "metadata": {
+          "note": "Preserved pre-existing wallet balance from DealMirror and legacy activity"
+        }
+      }
+    ],
+    "totalWalletBalance": 300,
+    "updatedAt": "2026-12-12T22:02:58.377Z"
   }
 }
